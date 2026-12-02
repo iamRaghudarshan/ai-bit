@@ -25,6 +25,7 @@ import 'package:ai_bit/src/data/storage_service.dart';
 import 'package:ai_bit/src/data/takeout_import.dart';
 import 'package:ai_bit/src/data/update_service.dart';
 import 'package:ai_bit/src/data/settings.dart';
+import 'package:ai_bit/src/data/sound_only_stream.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ai_bit/src/data/yt_repository.dart';
 import 'package:ai_bit/src/player/playback_controller.dart';
@@ -6213,6 +6214,84 @@ Some blurb about the video.
         ),
         isFalse,
       );
+    });
+  });
+
+  group('sound-only moov', () {
+    // A box: 4-byte size, 4-byte type, payload.
+    Uint8List box(String type, List<int> payload) {
+      final b = BytesBuilder()
+        ..add((ByteData(4)..setUint32(0, payload.length + 8))
+            .buffer
+            .asUint8List())
+        ..add(type.codeUnits)
+        ..add(payload);
+      return b.toBytes();
+    }
+
+    List<int> u32s(List<int> v) => [
+          for (final x in v)
+            ...(ByteData(4)..setUint32(0, x)).buffer.asUint8List(),
+        ];
+
+    // hdlr: version/flags, pre_defined, handler_type, then reserved.
+    Uint8List hdlr(String kind) =>
+        box('hdlr', [...u32s([0, 0]), ...kind.codeUnits, ...u32s([0, 0, 0])]);
+
+    // Two chunks: samples-per-chunk 2 then 1, sizes 10,20 | 30, at 100 / 500.
+    Uint8List trak(String kind, {required List<int> offsets}) => box('trak', [
+          ...box('mdia', [
+            ...hdlr(kind),
+            ...box('minf', [
+              ...box('stbl', [
+                ...box('stsc', u32s([0, 2, 1, 2, 1, 2, 1, 1])),
+                ...box('stsz', u32s([0, 0, 3, 10, 20, 30])),
+                ...box('stco', u32s([0, offsets.length, ...offsets])),
+              ]),
+            ]),
+          ]),
+        ]);
+
+    Uint8List moov(List<Uint8List> traks) => box('moov', [
+          ...box('mvhd', List.filled(8, 0)),
+          for (final t in traks) ...t,
+        ]);
+
+    test('the picture track becomes a free box of the same size', () {
+      final original = moov([
+        trak('vide', offsets: [1000, 2000]),
+        trak('soun', offsets: [100, 500]),
+      ]);
+      final out = soundOnlyMoov(original)!;
+      // Same length, so no offset anywhere in the file moves.
+      expect(out.moov.length, original.length);
+      final types = <String>[];
+      var p = 8;
+      while (p + 8 <= out.moov.length) {
+        types.add(String.fromCharCodes(out.moov.sublist(p + 4, p + 8)));
+        p += ByteData.sublistView(out.moov, p, p + 4).getUint32(0);
+      }
+      expect(types, ['mvhd', 'free', 'trak']);
+    });
+
+    test('lists the sound chunks with their real sizes, in file order', () {
+      final out = soundOnlyMoov(moov([
+        trak('soun', offsets: [500, 100]),
+        trak('vide', offsets: [1000, 2000]),
+      ]))!;
+      // Chunk 1 holds samples 10+20, chunk 2 holds 30 (stsc), sorted by
+      // offset whatever order the table lists them in.
+      expect(
+        out.soundChunks,
+        [(offset: 100, size: 30), (offset: 500, size: 30)],
+      );
+    });
+
+    test('no picture or no sound means keep the ordinary stream', () {
+      expect(soundOnlyMoov(moov([trak('soun', offsets: [1, 2])])), isNull);
+      expect(soundOnlyMoov(moov([trak('vide', offsets: [1, 2])])), isNull);
+      expect(soundOnlyMoov(Uint8List.fromList([0, 0, 0, 8, ...'free'.codeUnits])),
+          isNull);
     });
   });
 }

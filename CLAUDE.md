@@ -978,6 +978,23 @@ reported. Audio-only adaptive tracks are capped too (~75-85s, added to
 the way YouTube's app does: the 360p progressive file is the only
 full-length stream for ~7 videos in 8. Feed previews buffer 8s, not 60s.
 
+**Screen-off sound-only, from 2.34.2 (Android)** (`sound_only_stream.dart`):
+8 s after the app goes to the background while playing a progressive video
+(and at once for an autoplayed one), the player is switched to a loopback
+copy of the same 360p MP4 whose `moov` has the picture `trak` renamed
+`free` (same size, so no offset moves); only the sound chunks are fetched by
+byte range, the rest is zeros made locally. Screen on swaps the real URL
+back at the same position. Measured: sound is 7-59% of the file
+(`tool/check_audio_extract.dart`); on the emulator Big Buck Bunny went
+2.1 → ~1 MB/min. Three traps, each measured: googlevideo 401s a burst of
+small ranges (requests are spaced 125 ms; `check_sound_only.dart --pace`);
+it answers HTTP/1.1 ranges with `Connection: close`, so each ~6 KB chunk paid
+a ~6 KB TLS handshake — fetches go through Cronet (HTTP/2, `cronet_http`,
+Play Services) and fall back to dart:io; and ExoPlayer's first (prepare)
+connection was left streaming, fetching sound for nobody — a newer request
+supersedes older responses. A playback failure on the copy marks the video
+refused and recovery plays the full stream. iOS is not wired (untestable).
+
 **RESULT, measured on the emulator on 20 November 2026: the browser half
 works and the route still yields no HD.** The hidden WebView mints a token in
 about four seconds and the solver loads, but with that accepted token WEB and

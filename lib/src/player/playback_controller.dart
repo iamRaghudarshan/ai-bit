@@ -18,6 +18,10 @@ import '../data/kids_guard.dart';
 import '../data/models.dart';
 import '../data/network_service.dart';
 import '../data/settings.dart';
+import '../data/sound_only_stream.dart';
+import 'floating_player.dart';
+import 'package:cronet_http/cronet_http.dart';
+import 'package:http/http.dart' as http;
 import '../data/sponsorblock_client.dart';
 import '../data/yt_repository.dart';
 import '../ui/widgets/end_screen.dart' show kAutoplayCountdownSeconds;
@@ -850,9 +854,24 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     PlaybackSources sources, {
     Duration? startAt,
   }) async {
+    var url = _preferredUrl(sources);
+    _soundOnlyActive = false;
+    _soundOnlyOriginal = null;
+    // Autoplay with the screen off: start the next video as sound only
+    // straight away, rather than streaming its picture until a switch.
+    if (_soundOnlyEligible && url.startsWith('https://')) {
+      final local = await _soundOnly
+          .open(url)
+          .timeout(const Duration(seconds: 6), onTimeout: () => null);
+      if (local != null && _soundOnlyEligible && _current?.id == video.id) {
+        _soundOnlyOriginal = url;
+        _soundOnlyActive = true;
+        url = local;
+      }
+    }
     final dataSource = _dataSource(
       video,
-      _preferredUrl(sources),
+      url,
       isHls: sources.isHls,
       isDash: sources.isDash,
     );
@@ -1637,6 +1656,12 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   /// reopen the video, which is exactly what the app can do for itself.
   Future<void> _recoverFromFailure(String? detail) async {
     final video = _current;
+    if (_soundOnlyActive && video != null) {
+      debugPrint('AI BIT sound-only: playback failed, back to the full '
+          'stream for ${video.id} — $detail');
+      _soundOnlyRefused = video.id;
+      _soundOnlyActive = false;
+    }
     final message = detail == null || detail.isEmpty
         ? 'Playback failed. Reopen the video to try again.'
         : 'Playback failed: $detail';
@@ -2671,7 +2696,128 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// True while the video track has been dropped because the screen is off.
   bool _droppedVideo = false;
-  bool get isVideoDropped => _droppedVideo;
+  bool get isVideoDropped => _droppedVideo || _soundOnlyActive;
+
+  // ------------------------------------------- screen-off sound-only stream
+  //
+  // The track selection above only helps the ~1 video in 8 that has an HLS
+  // ladder. Everything else plays the 360p progressive file, picture and
+  // sound together, because every sound-only stream YouTube gives this app
+  // is cut off after ~80 s. [SoundOnlyStreams] serves the player a copy of
+  // that same file with the picture removed and fetches only its sound
+  // chunks: 7-53% of the bytes, measured (tool/check_sound_only.dart).
+  //
+  // It is a change of source, so it is never made on a passing `inactive`
+  // and never the moment the app goes away: [_soundOnlyDelay] after leaving,
+  // so a quick look at another app costs nothing, and only while playing.
+  // Coming back swaps the full stream in again at the same position.
+
+  final SoundOnlyStreams _soundOnly = SoundOnlyStreams(
+    client: _soundOnlyClient,
+    headers: _streamHeaders,
+    log: debugPrint,
+  );
+
+  /// HTTP/2 through Cronet where it exists (Google Play Services), so the
+  /// many small sound-chunk requests share one connection; see
+  /// [SoundOnlyStreams]. Anything else falls back to dart:io, which works,
+  /// at roughly twice the bytes.
+  static http.Client _soundOnlyClient() {
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        return CronetClient.fromCronetEngine(
+          CronetEngine.build(
+            enableHttp2: true,
+            enableQuic: true,
+            cacheMode: CacheMode.disabled,
+          ),
+          closeEngine: true,
+        );
+      } catch (e) {
+        debugPrint('AI BIT sound-only: no Cronet, using dart:io — $e');
+      }
+    }
+    return http.Client();
+  }
+
+  static const _soundOnlyDelay = Duration(seconds: 8);
+
+  /// True while the player is on the sound-only copy.
+  bool _soundOnlyActive = false;
+
+  /// The googlevideo URL the sound-only copy stands in for.
+  String? _soundOnlyOriginal;
+  Timer? _soundOnlyTimer;
+
+  /// A video whose sound-only copy failed to play; it keeps the full stream.
+  String? _soundOnlyRefused;
+
+  bool get _soundOnlyEligible {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    if (!_config.audioOnlyWhenLocked) return false;
+    if (_foreground || _inPictureInPicture) return false;
+    final video = _current;
+    final sources = _sources;
+    if (video == null || sources == null || _isOffline) return false;
+    if (video.id == _soundOnlyRefused) return false;
+    // A Short loops and is seconds long; a live stream has no fixed file; a
+    // manifest already has its own way down (the track selection above).
+    if (video.isShort || video.isLive || sources.isLive) return false;
+    if (sources.isHls || sources.isDash) return false;
+    return true;
+  }
+
+  Future<void> _enterSoundOnly() async {
+    if (_soundOnlyActive || !_soundOnlyEligible) return;
+    final player = _player;
+    final video = _current;
+    if (player == null || video == null) return;
+    if (!(player.isPlaying() ?? false)) return;
+    // The floating window shows the picture, so it is being watched.
+    if (await FloatingPlayer.isRunning()) return;
+    final url = player.betterPlayerDataSource?.url;
+    if (url == null || !url.startsWith('https://')) return;
+    final local = await _soundOnly.open(url);
+    if (local == null) return;
+    // Everything may have moved while the file's index was fetched.
+    if (!_soundOnlyEligible ||
+        !identical(_player, player) ||
+        _current?.id != video.id ||
+        player.betterPlayerDataSource?.url != url) {
+      return;
+    }
+    _switchingQuality = true;
+    try {
+      await player.setResolution(local);
+      _soundOnlyActive = true;
+      _soundOnlyOriginal = url;
+      debugPrint('AI BIT sound-only: on for ${video.id}');
+    } catch (e) {
+      debugPrint('AI BIT sound-only: switch failed — $e');
+    } finally {
+      Timer(const Duration(milliseconds: 800), () => _switchingQuality = false);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _leaveSoundOnly() async {
+    if (!_soundOnlyActive) return;
+    _soundOnlyActive = false;
+    final original = _soundOnlyOriginal;
+    _soundOnlyOriginal = null;
+    final player = _player;
+    if (player == null || original == null) return;
+    _switchingQuality = true;
+    try {
+      await player.setResolution(original);
+      debugPrint('AI BIT sound-only: off, picture back');
+    } catch (e) {
+      debugPrint('AI BIT sound-only: switch back failed — $e');
+    } finally {
+      Timer(const Duration(milliseconds: 800), () => _switchingQuality = false);
+    }
+    notifyListeners();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -2695,6 +2841,10 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         if (_sessionAudio) _sessionAudioLeft = true;
         _syncWakelock();
         unawaited(_dropVideoTrack());
+        _soundOnlyTimer?.cancel();
+        _soundOnlyTimer = Timer(_soundOnlyDelay, () {
+          unawaited(_enterSoundOnly());
+        });
       case AppLifecycleState.resumed:
         _foreground = true;
         if (_sessionAudioLeft) {
@@ -2706,6 +2856,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         }
         _syncWakelock();
         unawaited(_restoreVideoTrack());
+        _soundOnlyTimer?.cancel();
+        unawaited(_leaveSoundOnly());
       default:
         break;
     }
@@ -3045,6 +3197,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _soundOnlyTimer?.cancel();
+    unawaited(_soundOnly.close());
     // The wakelock is process-wide, so a controller that goes away holding it
     // would leave the screen awake with nothing playing.
     _releaseWakelock();

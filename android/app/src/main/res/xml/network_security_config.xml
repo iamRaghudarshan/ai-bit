@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain http is allowed to the phone itself and nowhere else. The player reads
+  the screen-off sound-only stream from a server inside the app on 127.0.0.1
+  (lib/src/data/sound_only_stream.dart); Android refuses cleartext to every
+  address by default, loopback included. Everything off the device stays
+  https-only.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>
