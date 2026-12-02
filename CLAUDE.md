@@ -80,7 +80,17 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.34.2, build 168; iOS 2.34.2, build 169.**
+**Latest Android build is 2.34.3, build 171; iOS 2.34.3, build 170.**
+Published to `safenesthub.in` (`493be580…b834`, served copy hashed; CI APK
+verified on the emulator over existing data: sound-only on and off, video
+playing after unlock). 2.34.3 answers "on iPhone data is consuming more
+even when the screen is off": AVPlayer capped at 60 s ahead (PATCHES #32),
+sound-only billed as sound in the estimate, and Settings → Data usage shows
+what the screen-off switch last did (the only way to see it on an iPhone).
+iOS 170 failed once on "job was not acquired" (macOS runner capacity, not
+code) and passed on `rerun-failed-jobs`. Unverified on an iPhone.
+
+Previously: Android 2.34.2, build 168; iOS 2.34.2, build 169.
 Published to `safenesthub.in` (`0518f316…f2e8`, served copy hashed; CI APK
 verified on the emulator over existing data: screen-off sound-only on, BBB
 2.1 → 1.6 MB/min in the first off minute, picture back on unlock after
