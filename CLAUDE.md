@@ -80,7 +80,16 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.34.1, build 166; iOS 2.34.1, build 167.**
+**Latest Android build is 2.34.2, build 168; iOS 2.34.2, build 169.**
+Published to `safenesthub.in` (`0518f316…f2e8`, served copy hashed; CI APK
+verified on the emulator over existing data: screen-off sound-only on, BBB
+2.1 → 1.6 MB/min in the first off minute, picture back on unlock after
+~6-10 s of black on the emulator). 2.34.2 is data: screen-off sound-only
+(Android and, untested, iOS), no HD warm-up on launch, 8 s preview buffer,
+today's data on Home, Settings trimmed. iOS sound-only, AirPlay check and
+background task are unverified on a device.
+
+Previously: Android 2.34.1, build 166; iOS 2.34.1, build 167.
 Published to `safenesthub.in` (`fd0b5a4f…7099`, served copy hashed; CI APK
 verified on the emulator over existing data). iOS 167 passed on its second
 attempt: attempt 1 hit a same-millisecond ordering tie in db_test, fixed on
