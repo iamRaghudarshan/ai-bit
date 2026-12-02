@@ -3241,10 +3241,24 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
           // had not happened.
           quality: _soundOnlyActive
               ? 'Audio'
-              : (activeQuality ?? _config.preferredQuality),
+              : (activeQuality ?? _unlabelledQuality),
         ),
       );
     }
+  }
+
+  /// What to bill when [activeQuality] cannot name the rendition.
+  ///
+  /// A progressive stream is the 360p file whatever the preference says: the
+  /// preference ("Auto" by default) was billed instead, and Auto is priced at
+  /// 2.5 Mbps - 3.3 times a 360p stream. On an iPhone, where that estimate is
+  /// the only "today" figure, two minutes read 19 MB, and that is how it was
+  /// reported. Only a manifest whose track is not yet known falls back to the
+  /// preference.
+  String get _unlabelledQuality {
+    final sources = _sources;
+    if (sources != null && !sources.isHls && !sources.isDash) return '360p';
+    return _config.preferredQuality;
   }
 
   // ---------------------------------------------------------- kids allowance
