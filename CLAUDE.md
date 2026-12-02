@@ -970,6 +970,14 @@ which the viewer simply stays at 360p. Everything about it is optional — no
 session, no WebView, the switch off, any failure — and resolution then stops
 where it did before.
 
+**OFF BY DEFAULT since 2.34.2** (`hd_unlock_v2`): it yields no HD (below)
+but its launch warm-up cost ~3.3 MB on every start (player script + solver +
+WebView), measured 2 December 2026 when "uses more data than YouTube" was
+reported. Audio-only adaptive tracks are capped too (~75-85s, added to
+`check_stream_limits.dart`), so screen-off playback cannot switch to audio
+the way YouTube's app does: the 360p progressive file is the only
+full-length stream for ~7 videos in 8. Feed previews buffer 8s, not 60s.
+
 **RESULT, measured on the emulator on 20 November 2026: the browser half
 works and the route still yields no HD.** The hidden WebView mints a token in
 about four seconds and the solver loads, but with that accepted token WEB and

@@ -53,7 +53,7 @@ class YtRepository {
   final WebAttestation? _attestation;
 
   /// Settings → Playback → "HD on every video". Bound from main.dart.
-  bool hdUnlockEnabled = true;
+  bool hdUnlockEnabled = false;
 
   /// Signed CDN URLs stay valid for roughly six hours; expire ours well before
   /// that so a long-lived app never hands a dead URL to the player.

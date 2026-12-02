@@ -40,7 +40,13 @@ class HomePage extends StatefulWidget {
 }
 
 class HomePageState extends State<HomePage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
+  /// How far the header has slid away: 0 shown, 1 hidden. See [_onScroll].
+  late final AnimationController _hide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+
   List<VideoBrief> _feed = const [];
   List<HistoryEntry> _continue = const [];
   bool _loading = true;
@@ -208,6 +214,7 @@ class HomePageState extends State<HomePage>
     _previews?.dispose();
     _impressions?.dispose();
     _scroll.dispose();
+    _hide.dispose();
     super.dispose();
   }
 
@@ -365,8 +372,9 @@ class HomePageState extends State<HomePage>
       // reason it never consults their history.
       final settingsNow = context.read<SettingsService>();
       final kidsNow = settingsNow.kidsMode;
-      final chosenInterests =
-          kidsNow ? const <String>[] : settingsNow.interestTopics;
+      final chosenInterests = kidsNow
+          ? const <String>[]
+          : settingsNow.interestTopics;
       final profile = await db.tasteProfile(
         interestQueries: interestQueries(chosenInterests),
       );
@@ -496,8 +504,9 @@ class HomePageState extends State<HomePage>
     final settings = context.read<SettingsService>();
 
     if (action == 'delete') {
-      settings.customFeeds =
-          settings.customFeeds.where((f) => f.name != feed.name).toList();
+      settings.customFeeds = settings.customFeeds
+          .where((f) => f.name != feed.name)
+          .toList();
       if (!mounted) return;
       setState(() => _category = _CategoryChips.all);
       await _load(reset: true);
@@ -600,8 +609,8 @@ class HomePageState extends State<HomePage>
             'That is everything for now. Pull down to refresh.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       );
@@ -638,8 +647,9 @@ class HomePageState extends State<HomePage>
       if (!mounted) return;
       final subscribed = await db.subscriptions();
       if (!mounted) return;
-      final chosenInterests =
-          kidsNow ? const <String>[] : settingsNow.interestTopics;
+      final chosenInterests = kidsNow
+          ? const <String>[]
+          : settingsNow.interestTopics;
       final profile = await db.tasteProfile(
         interestQueries: interestQueries(chosenInterests),
       );
@@ -669,7 +679,10 @@ class HomePageState extends State<HomePage>
       if (!mounted) return;
 
       final seen = _feed.map((v) => v.id).toSet();
-      final fresh = [for (final v in page) if (seen.add(v.id)) v];
+      final fresh = [
+        for (final v in page)
+          if (seen.add(v.id)) v,
+      ];
       if (fresh.isEmpty) {
         _emptyPages++;
         if (_emptyPages >= _emptyPagesBeforeStopping) _feedExhausted = true;
@@ -707,7 +720,10 @@ class HomePageState extends State<HomePage>
   void _dismissFromFeed(VideoBrief video) {
     if (!mounted) return;
     setState(() {
-      _feed = [for (final v in _feed) if (v.id != video.id) v];
+      _feed = [
+        for (final v in _feed)
+          if (v.id != video.id) v,
+      ];
     });
   }
 
@@ -728,9 +744,10 @@ class HomePageState extends State<HomePage>
     unawaited(
       context
           .read<AppDatabase>()
-          .recordRankingExamples({videoId: features}).catchError((Object e) {
-        debugPrint('AI BIT: ranking example not recorded - $e');
-      }),
+          .recordRankingExamples({videoId: features})
+          .catchError((Object e) {
+            debugPrint('AI BIT: ranking example not recorded - $e');
+          }),
     );
   }
 
@@ -840,18 +857,24 @@ class HomePageState extends State<HomePage>
 
     final double bottomHeight =
         (YtRepository.isPreview ? _previewBannerHeight : 0.0) +
-            (showKidsBar ? _kidsBarHeight : 0.0) +
-            (kids ? 0.0 : _chipsHeight);
+        (showKidsBar ? _kidsBarHeight : 0.0) +
+        (kids ? 0.0 : _chipsHeight);
 
-    final appBar = SliverAppBar(
-      // The bar and the chip row scroll away together on the way down and
-      // snap back whole on the first movement up — YouTube's header. One
-      // scroll view for header and feed is what makes that possible.
-      floating: true,
-      snap: true,
-      // The status bar is kept clear by the SafeArea around the scroll view,
-      // so content never scrolls up underneath the clock.
+    final scheme = Theme.of(context).colorScheme;
+    final headerHeight = _toolbarHeight + bottomHeight;
+    // The header is drawn OVER the feed, not inside its scroll view. Inside
+    // it (a floating SliverAppBar, as it was), every tap during a fling is
+    // swallowed: a scrolling Scrollable ignores pointers on its whole
+    // content, so the search button needed two taps whenever the feed was
+    // still moving - which is exactly when a floating header has just come
+    // back into view. Reported as "search button is not working on scroll".
+    // Outside the scroll view it answers the first tap, as YouTube's does.
+    final toolbar = AppBar(
       primary: false,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
       toolbarHeight: _toolbarHeight,
       titleSpacing: 12,
       title: _ModeSwitch(
@@ -894,61 +917,67 @@ class HomePageState extends State<HomePage>
         IconButton(
           icon: const Icon(Icons.settings_outlined),
           tooltip: 'Settings',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage())),
         ),
         const SizedBox(width: 4),
       ],
-      bottom: bottomHeight == 0
-          ? null
-          : PreferredSize(
-              preferredSize: Size.fromHeight(bottomHeight),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (YtRepository.isPreview)
-                    const SizedBox(
-                      height: _previewBannerHeight,
-                      child: _PreviewBanner(),
+    );
+    final bottom = bottomHeight == 0
+        ? null
+        : SizedBox(
+            height: bottomHeight,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (YtRepository.isPreview)
+                  const SizedBox(
+                    height: _previewBannerHeight,
+                    child: _PreviewBanner(),
+                  ),
+                // The countdown is a thin strip, not a dialog: it should be
+                // glanceable without interrupting anything. Hidden once the
+                // time is up, since the panel below then says so in full.
+                if (showKidsBar)
+                  SizedBox(
+                    height: _kidsBarHeight,
+                    child: _KidsTimeBar(
+                      remainingSeconds: guard.remainingSeconds,
                     ),
-                  // The countdown is a thin strip, not a dialog: it should be
-                  // glanceable without interrupting anything. Hidden once the
-                  // time is up, since the panel below then says so in full.
-                  if (showKidsBar)
-                    SizedBox(
-                      height: _kidsBarHeight,
-                      child: _KidsTimeBar(
-                        remainingSeconds: guard.remainingSeconds,
-                      ),
-                    ),
-                  // Category chips are meaningless in Kids mode, where the
-                  // whole feed is curated. No divider under them: YouTube's
-                  // chip row sits straight on the feed.
-                  if (!kids)
-                    SizedBox(
-                      height: _chipsHeight,
-                      child: _CategoryChips(
-                        selected: _category,
-                        customFeeds: decodeCustomFeeds(
-                          context.select<SettingsService, String>(
-                            (s) => s.customFeedsRaw,
-                          ),
+                  ),
+                // Category chips are meaningless in Kids mode, where the
+                // whole feed is curated. No divider under them: YouTube's
+                // chip row sits straight on the feed.
+                if (!kids)
+                  SizedBox(
+                    height: _chipsHeight,
+                    child: _CategoryChips(
+                      selected: _category,
+                      customFeeds: decodeCustomFeeds(
+                        context.select<SettingsService, String>(
+                          (s) => s.customFeedsRaw,
                         ),
-                        onCreateFeed: _createCustomFeed,
-                        onEditFeed: _editCustomFeed,
-                        onSelected: (value) {
-                          setState(() => _category = value);
-                          _load(reset: true);
-                        },
                       ),
+                      onCreateFeed: _createCustomFeed,
+                      onEditFeed: _editCustomFeed,
+                      onSelected: (value) {
+                        setState(() => _category = value);
+                        _load(reset: true);
+                      },
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
+          );
+    final header = ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [toolbar, ?bottom],
+      ),
     );
 
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -962,39 +991,80 @@ class HomePageState extends State<HomePage>
             if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
             if (n is ScrollStartNotification) _previews?.onScrolling(true);
             if (n is ScrollEndNotification) _previews?.onScrolling(false);
+            _onScroll(n, headerHeight);
             return false;
           },
-          child: RefreshIndicator(
-            key: _refreshKey,
-            onRefresh: _refresh,
-            // Drawn under the header rather than over the mode switch.
-            edgeOffset: _toolbarHeight + bottomHeight,
-            // Neutral, as YouTube's is; the accent is for progress, not for
-            // a spinner.
-            color: scheme.onSurface,
-            backgroundColor: scheme.surfaceContainerHigh,
-            notificationPredicate: (n) =>
-                n.depth == 0 && n.metrics.axis == Axis.vertical,
-            child: CustomScrollView(
-              controller: _scroll,
-              // Pull-to-refresh has to work on a short page too — the
-              // skeleton, an error, or a feed of three.
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                appBar,
-                if (timeUp)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _KidsTimeUp(),
-                  )
-                else
-                  ..._feedSlivers(kids: kids),
-              ],
-            ),
+          child: Stack(
+            children: [
+              RefreshIndicator(
+                key: _refreshKey,
+                onRefresh: _refresh,
+                // Drawn under the header rather than over the mode switch.
+                edgeOffset: _toolbarHeight + bottomHeight,
+                // Neutral, as YouTube's is; the accent is for progress, not for
+                // a spinner.
+                color: scheme.onSurface,
+                backgroundColor: scheme.surfaceContainerHigh,
+                notificationPredicate: (n) =>
+                    n.depth == 0 && n.metrics.axis == Axis.vertical,
+                child: CustomScrollView(
+                  controller: _scroll,
+                  // Pull-to-refresh has to work on a short page too — the
+                  // skeleton, an error, or a feed of three.
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    // Room for the header, which floats over this space.
+                    SliverToBoxAdapter(child: SizedBox(height: headerHeight)),
+                    if (timeUp)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _KidsTimeUp(),
+                      )
+                    else
+                      ..._feedSlivers(kids: kids),
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                // Clipped so the part slid away does not draw over the status
+                // bar the SafeArea keeps clear.
+                child: ClipRect(
+                  child: AnimatedBuilder(
+                    animation: _hide,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(0, -_hide.value * headerHeight),
+                      child: child,
+                    ),
+                    child: header,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  /// Slides the header with the feed, as YouTube's does: away by the
+  /// distance scrolled down, back by the distance scrolled up, then snapped
+  /// whole to one end when the scroll settles. At the top it is always shown.
+  void _onScroll(ScrollNotification n, double headerHeight) {
+    final pixels = n.metrics.pixels;
+    if (n is ScrollUpdateNotification) {
+      if (pixels <= 0) {
+        _hide.value = 0;
+      } else {
+        final delta = n.scrollDelta ?? 0;
+        _hide.value = (_hide.value + delta / headerHeight).clamp(0.0, 1.0);
+      }
+    } else if (n is ScrollEndNotification) {
+      final hide = _hide.value > 0.5 && pixels > headerHeight;
+      unawaited(_hide.animateTo(hide ? 1 : 0, curve: Curves.easeOut));
+    }
   }
 
   /// The feed under the header: skeleton, empty state, or the cards.
@@ -1008,7 +1078,8 @@ class HomePageState extends State<HomePage>
           ? EmptyState(
               icon: Icons.subscriptions_outlined,
               title: 'No subscriptions yet',
-              message: 'Open any channel and tap Subscribe. Their newest '
+              message:
+                  'Open any channel and tap Subscribe. Their newest '
                   'videos will fill this feed.\n\nSubscriptions live on this '
                   'device only, not in a Google account — this app has no '
                   'sign-in.',
@@ -1045,13 +1116,13 @@ class HomePageState extends State<HomePage>
     };
     Widget card(VideoBrief video, {bool inGrid = false}) {
       void menu() => showVideoMenu(
-            context,
-            video,
-            // Taking the card away is the feedback. A dismissal that left the
-            // row sitting there reads as the button having done nothing, and
-            // the next feed load is the soonest it would otherwise disappear.
-            onDismissed: () => _dismissFromFeed(video),
-          );
+        context,
+        video,
+        // Taking the card away is the feedback. A dismissal that left the
+        // row sitting there reads as the button having done nothing, and
+        // the next feed load is the soonest it would otherwise disappear.
+        onDismissed: () => _dismissFromFeed(video),
+      );
       final tile = VideoCard(
         video: video,
         inGrid: inGrid,
@@ -1091,8 +1162,9 @@ class HomePageState extends State<HomePage>
             entries: _continue,
             onOpened: () async {
               // Refresh the shelf when returning from a video.
-              final resumeable =
-                  await context.read<AppDatabase>().continueWatching();
+              final resumeable = await context
+                  .read<AppDatabase>()
+                  .continueWatching();
               if (mounted) setState(() => _continue = resumeable);
               unawaited(_refreshProgress());
             },
@@ -1218,8 +1290,20 @@ class _ModeSwitch extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _segment(context, label: 'AI BIT', icon: Icons.play_arrow_rounded, selected: !kids, onTap: () => onChanged(false)),
-          _segment(context, label: 'Kids', icon: Icons.child_care, selected: kids, onTap: () => onChanged(true)),
+          _segment(
+            context,
+            label: 'AI BIT',
+            icon: Icons.play_arrow_rounded,
+            selected: !kids,
+            onTap: () => onChanged(false),
+          ),
+          _segment(
+            context,
+            label: 'Kids',
+            icon: Icons.child_care,
+            selected: kids,
+            onTap: () => onChanged(true),
+          ),
         ],
       ),
     );
@@ -1234,7 +1318,9 @@ class _ModeSwitch extends StatelessWidget {
   }) {
     final fg = AppColors.text(context);
     // Kids side gets a friendly green; normal side the brand red.
-    final activeColor = label == 'Kids' ? const Color(0xFF34A853) : AppColors.brand;
+    final activeColor = label == 'Kids'
+        ? const Color(0xFF34A853)
+        : AppColors.brand;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -1338,8 +1424,7 @@ class _CategoryChips extends StatelessWidget {
       (key: all, label: all, custom: null),
       for (final feed in customFeeds)
         (key: customKey(feed.name), label: feed.name, custom: feed),
-      for (final c in _categories.skip(1))
-        (key: c, label: c, custom: null),
+      for (final c in _categories.skip(1)) (key: c, label: c, custom: null),
     ];
 
     return SizedBox(
@@ -1494,7 +1579,6 @@ class _PreviewBanner extends StatelessWidget {
     ),
   );
 }
-
 
 /// Thin strip under the app bar counting down the Kids allowance.
 ///

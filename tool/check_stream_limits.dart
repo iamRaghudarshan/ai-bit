@@ -225,6 +225,19 @@ Future<void> main(List<String> args) async {
           stdout.writeln('      ${videos.first.height}p AVC: $r');
           notes.add('${videos.first.height}p ${r.verdict}');
         }
+        // The audio-only track: what screen-off playback would stream if it
+        // were not capped, at a fifth of the 360p file's bitrate.
+        final audios = [
+          for (final f in adaptive)
+            if (f.isAudio) f,
+        ]..sort((a, b) => a.bitrate.compareTo(b.bitrate));
+        if (audios.isNotEmpty) {
+          final r = await _cutoff(client, audios.first.url);
+          stdout.writeln(
+            '      audio ${audios.first.bitrate ~/ 1000}kbps: $r',
+          );
+          notes.add('audio ${r.verdict}');
+        }
         if (muxedUrl != null) {
           final r = await _cutoff(client, muxedUrl);
           stdout.writeln('      progressive: $r');

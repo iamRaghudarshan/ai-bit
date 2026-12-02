@@ -217,6 +217,18 @@ class FeedPreviewCoordinator extends ChangeNotifier {
           // on the lock screen or take over the now-playing slot.
           notificationConfiguration:
               const BetterPlayerNotificationConfiguration(showNotification: false),
+          // A preview plays at most [_maxPreview] and is usually scrolled
+          // past sooner, so it buffers only a few seconds ahead. With the
+          // player's default it fetched about a minute of 360p for a
+          // 30-second muted glance: ~5 MB measured per preview on the
+          // emulator, which made the feed alone cost more data than the
+          // YouTube app's.
+          bufferingConfiguration: const BetterPlayerBufferingConfiguration(
+            minBufferMs: 4000,
+            maxBufferMs: 8000,
+            bufferForPlaybackMs: 1000,
+            bufferForPlaybackAfterRebufferMs: 2000,
+          ),
         ),
       );
       await controller.setVolume(_muted ? 0 : 1);
