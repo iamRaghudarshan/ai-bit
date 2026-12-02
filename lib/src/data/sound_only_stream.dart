@@ -222,6 +222,11 @@ class SoundOnlyStreams {
   /// `TodayUsage` subtracts this. Static because there is one per process.
   static int loopbackBytesServed = 0;
 
+  /// Every byte any instance has fetched from googlevideo in this process.
+  /// On iOS this is the real cost of screen-off listening, which the player's
+  /// own access log cannot see (it reads the loopback copy).
+  static int networkBytesFetched = 0;
+
   final Map<String, String> headers;
 
   HttpServer? _server;
@@ -553,6 +558,7 @@ class SoundOnlyStreams {
         : r.bodyBytes;
     final before = bytesFetched;
     bytesFetched += r.bodyBytes.length;
+    networkBytesFetched += r.bodyBytes.length;
     if (bytesFetched ~/ (1 << 20) != before ~/ (1 << 20)) {
       _log('AI BIT sound-only: ${bytesFetched >> 20} MB fetched in all '
           '(last: HTTP ${r.statusCode}, ${r.bodyBytes.length} B '

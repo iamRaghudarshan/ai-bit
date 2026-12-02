@@ -13,6 +13,20 @@ import UIKit
   /// does not suspend the app in the moment the sound is paused.
   private var backgroundWork: UIBackgroundTaskIdentifier = .invalid
 
+  /// Bytes AVPlayer itself downloaded, per player item, for "data used
+  /// today". iOS gives an app no counter of its own traffic, but every
+  /// AVPlayerItem keeps an access log whose events carry
+  /// `numberOfBytesTransferred` - real bytes, not watch time times a bitrate.
+  /// Items are held weakly; a finished item's last total is kept in
+  /// `retiredPlayerBytes`.
+  private final class ItemBytes {
+    weak var item: AVPlayerItem?
+    var last: Int64 = 0
+    init(_ item: AVPlayerItem) { self.item = item }
+  }
+  private var itemBytes: [ObjectIdentifier: ItemBytes] = [:]
+  private var retiredPlayerBytes: Int64 = 0
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -43,6 +57,7 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AIBitRemoteCommands") {
       setupRemoteChannel(messenger: registrar.messenger())
       observeAudioSession()
+      observePlayerTraffic()
     }
   }
 
@@ -128,6 +143,8 @@ import UIKit
           hasNext: args?["hasNext"] as? Bool ?? false
         )
         result(nil)
+      case "playerBytes":
+        result(NSNumber(value: self?.playerBytes() ?? 0))
       case "isAirPlayActive":
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         result(outputs.contains { $0.portType == .airPlay })
@@ -141,6 +158,57 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// Starts tracking every player item once it begins loading - the main
+  /// player, feed previews, everything.
+  private func observePlayerTraffic() {
+    NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemNewAccessLogEntry,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self = self, let item = note.object as? AVPlayerItem else { return }
+      if AppDelegate.isSoundOnlyCopy(item) { return }
+      let id = ObjectIdentifier(item)
+      if let old = self.itemBytes[id], old.item !== item {
+        // A freed item's address reused by a new one: retire the old total.
+        self.retiredPlayerBytes += old.last
+        self.itemBytes[id] = nil
+      }
+      if self.itemBytes[id] == nil {
+        self.itemBytes[id] = ItemBytes(item)
+      }
+    }
+  }
+
+  /// The screen-off sound-only copy is read from the app's own loopback
+  /// server, so its access log counts local bytes - a whole video's worth of
+  /// filler. Dart counts what that server really fetched instead. Only the
+  /// sound-only copy: HLS playlists are also served on loopback, but their
+  /// segments come from googlevideo and are real.
+  private static func isSoundOnlyCopy(_ item: AVPlayerItem) -> Bool {
+    guard let url = (item.asset as? AVURLAsset)?.url else { return false }
+    let local = url.host == "127.0.0.1" || url.host == "localhost"
+    return local && url.pathExtension == "mp4"
+  }
+
+  /// Total bytes AVPlayer has downloaded in this process.
+  private func playerBytes() -> Int64 {
+    var total = retiredPlayerBytes
+    for (id, entry) in itemBytes {
+      if let item = entry.item {
+        let events = item.accessLog()?.events ?? []
+        let sum = events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) }
+        entry.last = max(entry.last, sum)
+        total += entry.last
+      } else {
+        retiredPlayerBytes += entry.last
+        total += entry.last
+        itemBytes[id] = nil
+      }
+    }
+    return total
   }
 
   private func beginBackgroundWork() {
