@@ -9,6 +9,10 @@ import UIKit
   private var remote: FlutterMethodChannel?
   private var targetsAttached = false
 
+  /// Background time held across the screen-off sound-only switch, so iOS
+  /// does not suspend the app in the moment the sound is paused.
+  private var backgroundWork: UIBackgroundTaskIdentifier = .invalid
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -124,10 +128,34 @@ import UIKit
           hasNext: args?["hasNext"] as? Bool ?? false
         )
         result(nil)
+      case "isAirPlayActive":
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        result(outputs.contains { $0.portType == .airPlay })
+      case "beginBackgroundTask":
+        self?.beginBackgroundWork()
+        result(nil)
+      case "endBackgroundTask":
+        self?.endBackgroundWork()
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func beginBackgroundWork() {
+    endBackgroundWork()
+    backgroundWork = UIApplication.shared.beginBackgroundTask(
+      withName: "sound-only switch"
+    ) { [weak self] in
+      self?.endBackgroundWork()
+    }
+  }
+
+  private func endBackgroundWork() {
+    guard backgroundWork != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundWork)
+    backgroundWork = .invalid
   }
 
   private func enableTrackCommands(hasPrevious: Bool, hasNext: Bool) {

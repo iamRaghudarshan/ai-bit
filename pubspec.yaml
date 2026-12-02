@@ -86,6 +86,7 @@ dependencies:
   # lib/src/data/attestation/.
   webview_flutter: ^4.14.1
   cronet_http: ^1.10.2
+  cupertino_http: ^3.2.0
 
 dev_dependencies:
   # Runs the real app on a real emulator/simulator in CI. Neither platform can

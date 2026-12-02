@@ -168,8 +168,29 @@ class SoundOnlyStreams {
     http.Client Function()? client,
     this.headers = const {},
     void Function(String)? log,
+    this.supersedeOlderRequests = true,
+    int Function()? perRequestOverhead,
   }) : _makeClient = client ?? http.Client.new,
+       _overhead = perRequestOverhead ?? (() => 6500),
        _log = log ?? ((_) {});
+
+  /// Whether a new request from the player abandons the older ones. Right for
+  /// ExoPlayer, which reads a progressive file through one connection at a
+  /// time and was measured leaving its first one open. WRONG for AVPlayer,
+  /// which reads several byte ranges of the same file at once - superseding
+  /// there would cut off reads it is still waiting for.
+  final bool supersedeOlderRequests;
+
+  /// Bytes each sound-chunk request costs beyond the chunk itself: ~6.5 KB
+  /// over HTTP/1.1, where googlevideo closes the connection and every request
+  /// pays a full TLS handshake (measured); a few hundred over HTTP/2.
+  final int Function() _overhead;
+
+  /// Below this share of the full file it is worth switching at all. A talk
+  /// with a near-still picture is ~50% sound, and with handshakes on top the
+  /// "saving" could cost more than the file; a switch also interrupts the
+  /// sound for a moment, which needs a real saving to be worth it.
+  static const _worthItShare = 0.7;
 
   /// Made on first use, not at app start. On Android the app hands in a
   /// Cronet client: googlevideo answers every HTTP/1.1 range request with
@@ -216,6 +237,13 @@ class SoundOnlyStreams {
         _sessions.remove(_sessions.keys.first);
       }
       final sound = session.sound.fold<int>(0, (a, c) => a + c.size);
+      final cost = sound + session.sound.length * _overhead();
+      if (cost > session.length * _worthItShare) {
+        _log('AI BIT sound-only: not worth it here, '
+            '${(cost / 1e6).toStringAsFixed(1)} of '
+            '${(session.length / 1e6).toStringAsFixed(1)} MB');
+        return null;
+      }
       _log('AI BIT sound-only: ready, '
           '${(sound / 1e6).toStringAsFixed(1)} of '
           '${(session.length / 1e6).toStringAsFixed(1)} MB to fetch');
@@ -354,7 +382,13 @@ class SoundOnlyStreams {
         await res.close();
         return;
       }
-      await _write(s, res, from, to, ++s.generation);
+      await _write(
+        s,
+        res,
+        from,
+        to,
+        supersedeOlderRequests ? ++s.generation : s.generation,
+      );
       await res.close();
       _log('AI BIT sound-only: served $from-$to, '
           '${(bytesFetched / 1024).round()} KB fetched in all');

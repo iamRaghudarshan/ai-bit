@@ -64,6 +64,41 @@ class RemoteCommands {
     }
   }
 
+  /// True while sound is going to an AirPlay device. The picture may be on a
+  /// TV then even with the phone locked, so the screen-off sound-only switch
+  /// must not happen.
+  Future<bool> airPlayActive() async {
+    if (!_supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('isAirPlayActive') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Asks iOS for a few seconds of guaranteed run time in the background.
+  ///
+  /// Switching the player to another source pauses the sound for a moment,
+  /// and a backgrounded app with no sound playing is suspended - which would
+  /// also stop the loopback server the new source reads from. Held only for
+  /// the length of the switch; see [endBackgroundWork].
+  Future<void> beginBackgroundWork() => _call('beginBackgroundTask');
+
+  Future<void> endBackgroundWork() => _call('endBackgroundTask');
+
+  Future<void> _call(String method) async {
+    if (!_supported) return;
+    try {
+      await _channel.invokeMethod<void>(method);
+    } on PlatformException {
+      // An older native half; the switch simply runs without the assertion.
+    } on MissingPluginException {
+      // Same.
+    }
+  }
+
   /// Forces the next [sync] through even if the flags have not changed, for
   /// when the plugin has just reset the commands behind our back.
   void invalidate() {

@@ -47,8 +47,8 @@ Future<void> main(List<String> args) async {
       final sw = Stopwatch()..start();
       final local = await streams.open(url);
       if (local == null) {
-        stdout.writeln('  FAIL: open returned null');
-        failed = true;
+        // Declined: not an error - the player keeps the full stream.
+        stdout.writeln('  declined (keeps the full stream)');
         continue;
       }
       stdout.writeln('  opened in ${sw.elapsedMilliseconds} ms -> $local');

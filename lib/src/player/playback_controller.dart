@@ -21,6 +21,7 @@ import '../data/settings.dart';
 import '../data/sound_only_stream.dart';
 import 'floating_player.dart';
 import 'package:cronet_http/cronet_http.dart';
+import 'package:cupertino_http/cupertino_http.dart';
 import 'package:http/http.dart' as http;
 import '../data/sponsorblock_client.dart';
 import '../data/yt_repository.dart';
@@ -859,7 +860,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     _soundOnlyOriginal = null;
     // Autoplay with the screen off: start the next video as sound only
     // straight away, rather than streaming its picture until a switch.
-    if (_soundOnlyEligible && url.startsWith('https://')) {
+    if (_soundOnlyEligible &&
+        url.startsWith('https://') &&
+        !await _remote.airPlayActive()) {
       final local = await _soundOnly
           .open(url)
           .timeout(const Duration(seconds: 6), onTimeout: () => null);
@@ -2716,16 +2719,24 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     client: _soundOnlyClient,
     headers: _streamHeaders,
     log: debugPrint,
+    // ExoPlayer reads through one connection at a time; AVPlayer reads
+    // several ranges at once.
+    supersedeOlderRequests: kIsWeb || !Platform.isIOS,
+    perRequestOverhead: () => _soundOnlyMultiplexed ? 400 : 6500,
   );
 
-  /// HTTP/2 through Cronet where it exists (Google Play Services), so the
-  /// many small sound-chunk requests share one connection; see
-  /// [SoundOnlyStreams]. Anything else falls back to dart:io, which works,
-  /// at roughly twice the bytes.
+  /// Whether [_soundOnlyClient] got an HTTP/2 client.
+  static bool _soundOnlyMultiplexed = false;
+
+  /// HTTP/2 where the platform offers it - Cronet (Google Play Services) on
+  /// Android, NSURLSession on iOS - so the many small sound-chunk requests
+  /// share one connection; see [SoundOnlyStreams]. Otherwise dart:io, which
+  /// works at roughly twice the bytes, and [SoundOnlyStreams] then declines
+  /// the videos where that would not save enough.
   static http.Client _soundOnlyClient() {
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        return CronetClient.fromCronetEngine(
+        final client = CronetClient.fromCronetEngine(
           CronetEngine.build(
             enableHttp2: true,
             enableQuic: true,
@@ -2733,8 +2744,21 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
           ),
           closeEngine: true,
         );
+        _soundOnlyMultiplexed = true;
+        return client;
       } catch (e) {
         debugPrint('AI BIT sound-only: no Cronet, using dart:io — $e');
+      }
+    }
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        final client = CupertinoClient.fromSessionConfiguration(
+          URLSessionConfiguration.ephemeralSessionConfiguration(),
+        );
+        _soundOnlyMultiplexed = true;
+        return client;
+      } catch (e) {
+        debugPrint('AI BIT sound-only: no NSURLSession, using dart:io — $e');
       }
     }
     return http.Client();
@@ -2753,9 +2777,17 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   String? _soundOnlyRefused;
 
   bool get _soundOnlyEligible {
-    if (kIsWeb || !Platform.isAndroid) return false;
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
     if (!_config.audioOnlyWhenLocked) return false;
     if (_foreground || _inPictureInPicture) return false;
+    // iOS Picture in Picture shows the picture outside the app, and the
+    // automatic kind is not reported to Dart at all, so with it switched on
+    // the picture may well be on screen.
+    if (Platform.isIOS &&
+        (_config.autoPip ||
+            (_player?.videoPlayerController?.value.isPip ?? false))) {
+      return false;
+    }
     final video = _current;
     final sources = _sources;
     if (video == null || sources == null || _isOffline) return false;
@@ -2775,29 +2807,43 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     if (!(player.isPlaying() ?? false)) return;
     // The floating window shows the picture, so it is being watched.
     if (await FloatingPlayer.isRunning()) return;
+    // AirPlay may be showing the picture on a TV.
+    if (await _remote.airPlayActive()) return;
     final url = player.betterPlayerDataSource?.url;
     if (url == null || !url.startsWith('https://')) return;
-    final local = await _soundOnly.open(url);
-    if (local == null) return;
-    // Everything may have moved while the file's index was fetched.
-    if (!_soundOnlyEligible ||
-        !identical(_player, player) ||
-        _current?.id != video.id ||
-        player.betterPlayerDataSource?.url != url) {
-      return;
-    }
-    _switchingQuality = true;
+    await _remote.beginBackgroundWork();
     try {
-      await player.setResolution(local);
-      _soundOnlyActive = true;
-      _soundOnlyOriginal = url;
-      debugPrint('AI BIT sound-only: on for ${video.id}');
-    } catch (e) {
-      debugPrint('AI BIT sound-only: switch failed — $e');
+      final local = await _soundOnly.open(url);
+      if (local == null) return;
+      // Everything may have moved while the file's index was fetched.
+      if (!_soundOnlyEligible ||
+          !identical(_player, player) ||
+          _current?.id != video.id ||
+          player.betterPlayerDataSource?.url != url) {
+        return;
+      }
+      _switchingQuality = true;
+      try {
+        await player.setResolution(local);
+        _soundOnlyActive = true;
+        _soundOnlyOriginal = url;
+        debugPrint('AI BIT sound-only: on for ${video.id}');
+      } catch (e) {
+        debugPrint('AI BIT sound-only: switch failed — $e');
+      } finally {
+        Timer(
+          const Duration(milliseconds: 800),
+          () => _switchingQuality = false,
+        );
+      }
+      notifyListeners();
     } finally {
-      Timer(const Duration(milliseconds: 800), () => _switchingQuality = false);
+      // A moment more, so playback has really resumed before the
+      // assertion goes.
+      Timer(const Duration(seconds: 3), () {
+        unawaited(_remote.endBackgroundWork());
+      });
     }
-    notifyListeners();
   }
 
   Future<void> _leaveSoundOnly() async {

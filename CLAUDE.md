@@ -993,7 +993,14 @@ a ~6 KB TLS handshake — fetches go through Cronet (HTTP/2, `cronet_http`,
 Play Services) and fall back to dart:io; and ExoPlayer's first (prepare)
 connection was left streaming, fetching sound for nobody — a newer request
 supersedes older responses. A playback failure on the copy marks the video
-refused and recovery plays the full stream. iOS is not wired (untestable).
+refused and recovery plays the full stream. **iOS is wired too, untested
+on a device**: NSURLSession via `cupertino_http` for HTTP/2, no request
+superseding (AVPlayer reads several ranges at once), a UIKit background task
+held across the switch (`beginBackgroundTask` on `ai.bit/remote_commands`)
+so iOS does not suspend the app while the sound is paused, and no switch
+while AirPlay is the route or auto-PiP is on. Either platform declines a
+video where sound + per-request overhead exceeds 70% of the file (a talk
+with a still picture over HTTP/1.1 would cost more than the file).
 
 **RESULT, measured on the emulator on 20 November 2026: the browser half
 works and the route still yields no HD.** The hidden WebView mints a token in
