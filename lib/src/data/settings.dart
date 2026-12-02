@@ -37,7 +37,30 @@ class SettingsService extends ChangeNotifier {
   static Future<SettingsService> load() async {
     final prefs = await SharedPreferences.getInstance();
     await resetLeftoverAudioOnly(prefs);
+    await resetRemovedSwitches(prefs);
     return SettingsService._(prefs);
+  }
+
+  static const _kRemovedReset = 'removed_switches_reset_2342';
+
+  /// Puts back the defaults of the switches 2.34.2 took off the Settings
+  /// screen, once: "Drop video when the screen is off" (on), "Audio only on
+  /// mobile data" (off - it played the same stream with the picture covered,
+  /// so it saved nothing), "Track data usage" (on), "Learn from what you
+  /// watch" (on) and the HD unlock (off). With the row gone, a value left
+  /// off its default could never be changed back.
+  static Future<void> resetRemovedSwitches(SharedPreferences prefs) async {
+    if (prefs.getBool(_kRemovedReset) ?? false) return;
+    for (final key in [
+      _kLockedAudio,
+      _kMobileAudioOnly,
+      _kTrackDataUsage,
+      _kAdaptiveRanking,
+      _kHdUnlock,
+    ]) {
+      await prefs.remove(key);
+    }
+    await prefs.setBool(_kRemovedReset, true);
   }
 
   static const _kAudioOnlyReset = 'audio_only_reset_2334';

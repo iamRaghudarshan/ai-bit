@@ -6,13 +6,10 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/settings_rules.dart';
-import '../data/attestation/attestation_service.dart';
 import '../data/battery_service.dart';
-import '../data/yt_repository.dart';
 import '../data/network_service.dart';
 import '../data/interests.dart';
 import '../data/ranker_trainer.dart';
-import '../data/recommender.dart';
 import '../data/settings.dart';
 import '../data/update_service.dart';
 import '../player/playback_controller.dart';
@@ -66,20 +63,12 @@ class SettingsPage extends StatelessWidget {
             value: settings.audioOnly,
             title: const Text('Audio only'),
             subtitle: const Text(
-              'Sound only, no picture. Uses much less data.',
+              'Sound only, no picture, on every video.',
             ),
             onChanged: (value) {
               settings.audioOnly = value;
               if (playback.hasVideo) playback.refreshAudioMode();
             },
-          ),
-          SwitchListTile(
-            value: settings.audioOnlyWhenLocked,
-            title: const Text('Drop video when the screen is off'),
-            subtitle: const Text(
-              'Saves data while the screen is off. Picture returns on unlock.',
-            ),
-            onChanged: (value) => settings.audioOnlyWhenLocked = value,
           ),
           SwitchListTile(
             value: settings.autoplayNext,
@@ -99,7 +88,7 @@ class SettingsPage extends StatelessWidget {
               value: settings.autoPip,
               title: const Text('Automatic Picture in Picture'),
               subtitle: const Text(
-              'Float the video when you leave the app. New — try it and see.',
+              'Float the video when you leave the app.',
             ),
               onChanged: (value) => settings.autoPip = value,
             ),
@@ -153,45 +142,15 @@ class SettingsPage extends StatelessWidget {
               );
             },
           ),
-          SwitchListTile(
-            value: settings.dataSaver,
+          // One row for what used to be two switches ("Data saver" and
+          // "Data saver on mobile data"), where the first silently made the
+          // second inert.
+          ListTile(
             title: const Text('Data saver'),
-            subtitle: const Text(
-              'Always use the lowest quality. Most videos stop at 360p.',
-            ),
-            onChanged: (value) {
-              settings.dataSaver = value;
-              // A track selection, not a rebuild: no gap in playback.
-              if (playback.hasVideo) playback.refreshAudioMode();
-            },
+            subtitle: Text(_dataSaverLabel(settings)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _pickDataSaver(context, settings),
           ),
-          if (WebAttestation.isSupported) ...[
-            Builder(
-              builder: (context) {
-                final attestation = context.watch<WebAttestation>();
-                return SwitchListTile(
-                  value: settings.hdUnlock,
-                  title: const Text('HD on every video'),
-                  subtitle: Text(
-                    'Passes YouTube\'s bot check so HD plays in full. '
-                    'Status: ${attestation.status}',
-                  ),
-                  onChanged: (value) {
-                    settings.hdUnlock = value;
-                    if (playback.hasVideo) playback.reloadCurrent();
-                  },
-                );
-              },
-            ),
-            ListTile(
-              title: const Text('Test HD unlock'),
-              subtitle: const Text(
-                'Runs the whole chain on a 10-minute video and shows each step.',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _HdUnlockTest.show(context),
-            ),
-          ],
           SwitchListTile(
             value: settings.rememberSpeedPerChannel,
             title: const Text('Remember speed per channel'),
@@ -210,32 +169,6 @@ class SettingsPage extends StatelessWidget {
           ),
           const Divider(),
           const _SectionLabel('Data & battery'),
-          Builder(
-            builder: (context) {
-              final inert =
-                  mobileDataSaverInertReason(dataSaver: settings.dataSaver);
-              return SwitchListTile(
-                value: settings.mobileDataSaver,
-                title: const Text('Data saver on mobile data'),
-                subtitle: Text(inert ?? 'Lowest quality only when off Wi-Fi.'),
-                onChanged: (value) => settings.mobileDataSaver = value,
-              );
-            },
-          ),
-          Builder(
-            builder: (context) {
-              final inert =
-                  mobileAudioOnlyInertReason(audioOnly: settings.audioOnly);
-              return SwitchListTile(
-                value: settings.mobileAudioOnly,
-                title: const Text('Audio only on mobile data'),
-                subtitle: Text(
-                  inert ?? 'Drop the picture when off Wi-Fi. Uses the least data.',
-                ),
-                onChanged: (value) => settings.mobileAudioOnly = value,
-              );
-            },
-          ),
           SwitchListTile(
             value: settings.batterySaver,
             title: const Text('Battery saver'),
@@ -243,14 +176,6 @@ class SettingsPage extends StatelessWidget {
               'Lower the quality when the battery gets low.',
             ),
             onChanged: (value) => settings.batterySaver = value,
-          ),
-          SwitchListTile(
-            value: settings.trackDataUsage,
-            title: const Text('Track data usage'),
-            subtitle: const Text(
-              'Count what each channel costs you.',
-            ),
-            onChanged: (value) => settings.trackDataUsage = value,
           ),
           ListTile(
             leading: const Icon(Icons.data_usage_outlined),
@@ -300,31 +225,18 @@ class SettingsPage extends StatelessWidget {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SwitchListTile(
-                    value: settings.adaptiveRanking,
-                    title: const Text('Learn from what you watch'),
-                    subtitle: Text(
-                      settings.adaptiveRanking
-                          // Says what it is actually doing rather than being an
-                          // unexplained switch. A feature that silently might
-                          // or might not be working is the kind this codebase
-                          // keeps rediscovering was broken for months.
-                          ? share == 0
-                              ? 'Learning. Recommendations start adapting '
-                                  'after about ${RankerWeights.minExamplesToApply} '
-                                  'videos.'
-                              : '$share% of the ranking is now learned from '
-                                  'you (${trainer.examplesSeen} videos).'
-                          : 'Using the built-in ranking only.',
-                    ),
-                    onChanged: (value) => settings.adaptiveRanking = value,
-                  ),
                   ListTile(
                     leading: const Icon(Icons.restart_alt),
-                    title: const Text('Reset what it has learned'),
-                    subtitle: const Text(
-                      'Back to the built-in ranking. Keeps your history, '
-                      'playlists and subscriptions.',
+                    title: const Text('Reset recommendations'),
+                    // Says what the learning is doing, so it is never an
+                    // unexplained black box.
+                    subtitle: Text(
+                      share == 0
+                          ? 'Learning from what you watch. Keeps your '
+                              'history, playlists and subscriptions.'
+                          : '$share% learned from you '
+                              '(${trainer.examplesSeen} videos). Keeps your '
+                              'history, playlists and subscriptions.',
                     ),
                     onTap: () async {
                       final messenger = ScaffoldMessenger.of(context);
@@ -467,27 +379,22 @@ class SettingsPage extends StatelessWidget {
           ),
           const Divider(),
           const _SectionLabel('Appearance'),
-          RadioGroup<ThemeMode>(
-            groupValue: settings.themeMode,
-            onChanged: (value) {
-              if (value != null) settings.themeMode = value;
+          ListTile(
+            title: const Text('Theme'),
+            subtitle: Text(_themeLabels[settings.themeMode]!),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _pickInt(
+                context,
+                title: 'Theme',
+                current: settings.themeMode.index,
+                options: [
+                  for (final mode in _themeLabels.keys)
+                    (mode.index, _themeLabels[mode]!),
+                ],
+              );
+              if (picked != null) settings.themeMode = ThemeMode.values[picked];
             },
-            child: const Column(
-              children: [
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.dark,
-                  title: Text('Dark'),
-                ),
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.light,
-                  title: Text('Light'),
-                ),
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.system,
-                  title: Text('Match system'),
-                ),
-              ],
-            ),
           ),
           SwitchListTile(
             value: settings.amoledBlack,
@@ -567,15 +474,6 @@ class SettingsPage extends StatelessWidget {
             ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _checkForUpdates(context),
-            ),
-          ),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('Personal build'),
-            subtitle: Text(
-              'Streams are resolved directly from the source, so no ads are '
-              'ever requested. Everything you save stays on this device. '
-              'Intended for personal use only — do not redistribute.',
             ),
           ),
         ],
@@ -896,6 +794,41 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
+  static const _themeLabels = {
+    ThemeMode.dark: 'Dark',
+    ThemeMode.light: 'Light',
+    ThemeMode.system: 'Match system',
+  };
+
+  static String _dataSaverLabel(SettingsService settings) => settings.dataSaver
+      ? 'Always: lowest quality'
+      : settings.mobileDataSaver
+      ? 'On mobile data: lowest quality off Wi-Fi'
+      : 'Off';
+
+  Future<void> _pickDataSaver(
+    BuildContext context,
+    SettingsService settings,
+  ) async {
+    final playback = context.read<PlaybackController>();
+    final current = settings.dataSaver ? 2 : (settings.mobileDataSaver ? 1 : 0);
+    final picked = await _pickInt(
+      context,
+      title: 'Data saver',
+      current: current,
+      options: const [
+        (0, 'Off'),
+        (1, 'On mobile data only'),
+        (2, 'Always'),
+      ],
+    );
+    if (picked == null || picked == current) return;
+    settings.dataSaver = picked == 2;
+    settings.mobileDataSaver = picked == 1;
+    // A track selection, not a rebuild: no gap in playback.
+    if (playback.hasVideo) playback.refreshAudioMode();
+  }
+
   void _pickQuality(BuildContext context, SettingsService settings) {
     // The full ladder, not just what happens to be loaded.
     //
@@ -963,74 +896,6 @@ class SettingsPage extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Runs `YtRepository.testHdUnlock` and shows its step-by-step log.
-///
-/// The HD-unlock route cannot be exercised on the development machine, so
-/// this is where it gets exercised: on the phone, with every step named, so
-/// a failure says *which* step rather than "it didn't work".
-class _HdUnlockTest extends StatefulWidget {
-  const _HdUnlockTest();
-
-  static Future<void> show(BuildContext context) => showDialog<void>(
-        context: context,
-        builder: (_) => Provider<YtRepository>.value(
-          value: context.read<YtRepository>(),
-          child: const _HdUnlockTest(),
-        ),
-      );
-
-  @override
-  State<_HdUnlockTest> createState() => _HdUnlockTestState();
-}
-
-class _HdUnlockTestState extends State<_HdUnlockTest> {
-  List<String>? _lines;
-  Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    context.read<YtRepository>().testHdUnlock().then((lines) {
-      if (mounted) setState(() => _lines = lines);
-    }, onError: (Object e) {
-      if (mounted) setState(() => _error = e);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final lines = _lines;
-    return AlertDialog(
-      title: const Text('HD unlock'),
-      content: lines == null && _error == null
-          ? const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 16),
-                Flexible(child: Text('Running the bot check… up to a minute.')),
-              ],
-            )
-          : SingleChildScrollView(
-              child: SelectableText(
-                _error != null ? 'Failed: $_error' : lines!.join('\n\n'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
-      ],
     );
   }
 }
