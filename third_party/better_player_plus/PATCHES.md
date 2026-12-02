@@ -338,6 +338,14 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
    `lib/src/core/better_player_controller.dart`). Identical to the old
    arithmetic for an untransformed player.
 
+32. `setDataSourcePlayerItem` sets `preferredForwardBufferDuration = 60` on
+   every item. At the default of 0 AVPlayer chooses, and for a progressive
+   MP4 it reads far ahead of the playhead, so on iPhones a video stopped
+   early had already cost most of its file, and the screen-off sound-only
+   switch (AI BIT `sound_only_stream.dart`) arrived after the picture had
+   been downloaded. Reported as "on iPhone data is consuming more even when
+   the screen is off". Sixty seconds is the Android `maxBufferMs`.
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a

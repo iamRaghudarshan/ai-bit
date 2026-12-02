@@ -241,6 +241,13 @@ public class BetterPlayer: NSObject, FlutterPlatformView, FlutterStreamHandler, 
         self.stalledCount = 0
         self.isStalledCheckStarted = false
         self.playerRate = 1
+        // PATCH (#32): read at most a minute ahead. At its default (0, "let
+        // the player choose") AVPlayer pulls a progressive file far ahead of
+        // the playhead - much of a whole 360p video in its first minutes -
+        // so a video left halfway had already cost most of its data, and the
+        // screen-off sound-only switch found the picture already downloaded.
+        // Sixty seconds matches the Android side's maxBufferMs.
+        item.preferredForwardBufferDuration = 60
         player.replaceCurrentItem(with: item)
 
         let asset = item.asset

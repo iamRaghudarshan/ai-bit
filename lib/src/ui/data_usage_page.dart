@@ -5,6 +5,7 @@ import '../data/data_usage_service.dart';
 import '../data/db.dart';
 import '../data/settings.dart';
 import '../data/storage_service.dart' show formatBytes;
+import '../player/playback_controller.dart';
 
 /// How far back the screen looks.
 ///
@@ -131,6 +132,19 @@ class _DataUsagePageState extends State<DataUsagePage> {
                   ),
                 ),
               ],
+            ),
+          ),
+          // What the screen-off sound-only switch last did. On an iPhone
+          // there are no logs to read, so this line is how anyone can tell
+          // whether it is working, and why not.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Text(
+              'Screen off, sound only: '
+              '${context.watch<PlaybackController>().soundOnlyStatus}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              ),
             ),
           ),
           Padding(

@@ -870,6 +870,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         _soundOnlyOriginal = url;
         _soundOnlyActive = true;
         url = local;
+        _noteSoundOnly('On (autoplay): "${video.title}" — '
+            '${_soundOnly.lastNote}');
       }
     }
     final dataSource = _dataSource(
@@ -1660,8 +1662,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _recoverFromFailure(String? detail) async {
     final video = _current;
     if (_soundOnlyActive && video != null) {
-      debugPrint('AI BIT sound-only: playback failed, back to the full '
-          'stream for ${video.id} — $detail');
+      _noteSoundOnly('Playback of the sound-only copy failed, so the full '
+          'video played: $detail');
       _soundOnlyRefused = video.id;
       _soundOnlyActive = false;
     }
@@ -2776,45 +2778,89 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   /// A video whose sound-only copy failed to play; it keeps the full stream.
   String? _soundOnlyRefused;
 
-  bool get _soundOnlyEligible {
-    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
-    if (!_config.audioOnlyWhenLocked) return false;
-    if (_foreground || _inPictureInPicture) return false;
+  bool get _soundOnlyEligible => _soundOnlyBlocker == null;
+
+  /// Why the screen-off sound-only switch cannot happen now, or null if it
+  /// can. Worded for the person reading the Data usage screen.
+  String? get _soundOnlyBlocker {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
+      return 'not on this platform';
+    }
+    if (!_config.audioOnlyWhenLocked) return 'switched off';
+    if (_foreground) return 'the app is on screen';
+    if (_inPictureInPicture) return 'Picture in Picture is showing the video';
     // iOS Picture in Picture shows the picture outside the app, and the
     // automatic kind is not reported to Dart at all, so with it switched on
     // the picture may well be on screen.
     if (Platform.isIOS &&
         (_config.autoPip ||
             (_player?.videoPlayerController?.value.isPip ?? false))) {
-      return false;
+      return 'Automatic Picture in Picture is on (Settings)';
     }
     final video = _current;
     final sources = _sources;
-    if (video == null || sources == null || _isOffline) return false;
-    if (video.id == _soundOnlyRefused) return false;
+    if (video == null || sources == null) return 'nothing playing';
+    if (_isOffline) return 'a downloaded video uses no data';
+    if (video.id == _soundOnlyRefused) {
+      return 'it failed on this video, so it plays in full';
+    }
     // A Short loops and is seconds long; a live stream has no fixed file; a
     // manifest already has its own way down (the track selection above).
-    if (video.isShort || video.isLive || sources.isLive) return false;
-    if (sources.isHls || sources.isDash) return false;
-    return true;
+    if (video.isShort) return 'Shorts are not switched';
+    if (video.isLive || sources.isLive) return 'live streams are not switched';
+    if (sources.isHls || sources.isDash) {
+      return 'this video drops to its lowest quality instead';
+    }
+    return null;
+  }
+
+  /// What the screen-off sound-only switch last did, for the Data usage
+  /// screen - the only place an iPhone user can see it, since there are no
+  /// logs to read there. Set on every decision with a visible outcome.
+  String get soundOnlyStatus => _soundOnlyStatus;
+  String _soundOnlyStatus = 'Not used yet. It starts 8 s after the screen '
+      'goes off while a video plays.';
+
+  void _noteSoundOnly(String status) {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    _soundOnlyStatus = '$hh:$mm  $status';
+    debugPrint('AI BIT sound-only: status — $status');
+    notifyListeners();
   }
 
   Future<void> _enterSoundOnly() async {
-    if (_soundOnlyActive || !_soundOnlyEligible) return;
+    if (_soundOnlyActive) return;
+    final blocker = _soundOnlyBlocker;
+    if (blocker != null) {
+      // "On screen" is the ordinary case of coming back, not news.
+      if (!_foreground) _noteSoundOnly('Not switched: $blocker.');
+      return;
+    }
     final player = _player;
     final video = _current;
     if (player == null || video == null) return;
     if (!(player.isPlaying() ?? false)) return;
     // The floating window shows the picture, so it is being watched.
-    if (await FloatingPlayer.isRunning()) return;
+    if (await FloatingPlayer.isRunning()) {
+      _noteSoundOnly('Not switched: the floating window shows the video.');
+      return;
+    }
     // AirPlay may be showing the picture on a TV.
-    if (await _remote.airPlayActive()) return;
+    if (await _remote.airPlayActive()) {
+      _noteSoundOnly('Not switched: playing over AirPlay.');
+      return;
+    }
     final url = player.betterPlayerDataSource?.url;
     if (url == null || !url.startsWith('https://')) return;
     await _remote.beginBackgroundWork();
     try {
       final local = await _soundOnly.open(url);
-      if (local == null) return;
+      if (local == null) {
+        _noteSoundOnly('Not switched: ${_soundOnly.lastNote}');
+        return;
+      }
       // Everything may have moved while the file's index was fetched.
       if (!_soundOnlyEligible ||
           !identical(_player, player) ||
@@ -2827,9 +2873,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         await player.setResolution(local);
         _soundOnlyActive = true;
         _soundOnlyOriginal = url;
-        debugPrint('AI BIT sound-only: on for ${video.id}');
+        _noteSoundOnly('On: "${video.title}" — ${_soundOnly.lastNote}');
       } catch (e) {
-        debugPrint('AI BIT sound-only: switch failed — $e');
+        _noteSoundOnly('Switch failed: $e');
       } finally {
         Timer(
           const Duration(milliseconds: 800),
@@ -3190,7 +3236,12 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
           // savers have already stepped down. Audio mode is not billed at an
           // audio bitrate: it plays the video stream with the picture covered,
           // so its real cost is the lowest rung, not an audio track.
-          quality: activeQuality ?? _config.preferredQuality,
+          // The sound-only copy fetches only the sound, so it is billed as
+          // sound; at the rendition's rate the estimate claimed the saving
+          // had not happened.
+          quality: _soundOnlyActive
+              ? 'Audio'
+              : (activeQuality ?? _config.preferredQuality),
         ),
       );
     }

@@ -174,6 +174,12 @@ class SoundOnlyStreams {
        _overhead = perRequestOverhead ?? (() => 6500),
        _log = log ?? ((_) {});
 
+  /// The last thing this server reported - "ready, 1.7 of 23.4 MB to
+  /// fetch", "not worth it here", why it was not available - for the status
+  /// line on the Data usage screen. Only [open]'s outcome, never the
+  /// per-request chatter that follows it.
+  String lastNote = '';
+
   /// Whether a new request from the player abandons the older ones. Right for
   /// ExoPlayer, which reads a progressive file through one connection at a
   /// time and was measured leaving its first one open. WRONG for AVPlayer,
@@ -237,7 +243,10 @@ class SoundOnlyStreams {
   Future<String?> open(String url) async {
     try {
       final session = await _prepare(url);
-      if (session == null) return null;
+      if (session == null) {
+        lastNote = 'this video file is not a kind it can split.';
+        return null;
+      }
       final server = await _bind();
       final id = 's${_next++}';
       _sessions[id] = session;
@@ -248,16 +257,19 @@ class SoundOnlyStreams {
       final sound = session.sound.fold<int>(0, (a, c) => a + c.size);
       final cost = sound + session.sound.length * _overhead();
       if (cost > session.length * _worthItShare) {
-        _log('AI BIT sound-only: not worth it here, '
-            '${(cost / 1e6).toStringAsFixed(1)} of '
-            '${(session.length / 1e6).toStringAsFixed(1)} MB');
+        lastNote = 'not worth it on this video (sound-only would cost '
+            '${(cost / 1e6).toStringAsFixed(1)} of its '
+            '${(session.length / 1e6).toStringAsFixed(1)} MB).';
+        _log('AI BIT sound-only: $lastNote');
         return null;
       }
-      _log('AI BIT sound-only: ready, '
-          '${(sound / 1e6).toStringAsFixed(1)} of '
-          '${(session.length / 1e6).toStringAsFixed(1)} MB to fetch');
+      lastNote = 'fetching ${(sound / 1e6).toStringAsFixed(1)} MB of sound '
+          'instead of the ${(session.length / 1e6).toStringAsFixed(1)} MB '
+          'video.';
+      _log('AI BIT sound-only: ready, $lastNote');
       return 'http://127.0.0.1:${server.port}/$id.mp4';
     } catch (e) {
+      lastNote = 'could not read the video file ($e).';
       _log('AI BIT sound-only: not available — $e');
       return null;
     }
