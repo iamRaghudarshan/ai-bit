@@ -80,7 +80,18 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.34.3, build 171; iOS 2.34.3, build 170.**
+**Latest Android build is 2.34.4, build 172; iOS 2.34.4, build 173.**
+Published to `safenesthub.in` (`6b242d4b…087c`, served copy hashed; CI APK
+checked on the emulator over existing data). 2.34.4 makes the iPhone's
+"today" real bytes: AVPlayer access-log `numberOfBytesTransferred` per item
+(`AppDelegate.playerBytes`, loopback sound-only copy excluded) plus
+`SoundOnlyStreams.networkBytesFetched`; feed/thumbnails not included; falls
+back to the "≈" estimate if the log never reports a byte. Also bills an
+unlabelled progressive stream as 360p, not Auto (2.5 Mbps), which had made
+2 minutes read 19 MB on an iPhone. The Swift compiled in CI; unverified on
+a device.
+
+Previously: Android 2.34.3, build 171; iOS 2.34.3, build 170.
 Published to `safenesthub.in` (`493be580…b834`, served copy hashed; CI APK
 verified on the emulator over existing data: sound-only on and off, video
 playing after unlock). 2.34.3 answers "on iPhone data is consuming more
