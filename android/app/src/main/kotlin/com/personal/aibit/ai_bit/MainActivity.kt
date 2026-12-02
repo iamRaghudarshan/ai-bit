@@ -139,6 +139,25 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // Bytes this app has received since boot, for "data used today" on
+        // Home (TodayUsage in Dart). The system's own per-app counter, so it
+        // counts everything - feed, thumbnails, player - not an estimate.
+        // Received only: what was sent is requests, a rounding error, and the
+        // counter includes loopback, which Dart subtracts for the receive
+        // side it can account for.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ai.bit/traffic")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "appBytes" -> {
+                        val uid = android.os.Process.myUid()
+                        // UNSUPPORTED (-1) on a device without the counter.
+                        result.success(android.net.TrafficStats.getUidRxBytes(uid))
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
         val methodChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel = methodChannel

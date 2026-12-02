@@ -20,6 +20,7 @@ import 'src/data/interests.dart';
 import 'src/data/network_service.dart';
 import 'src/data/ranker_trainer.dart';
 import 'src/data/settings.dart';
+import 'src/data/today_usage.dart';
 import 'src/data/storage_service.dart';
 import 'src/data/yt_repository.dart';
 import 'src/player/floating_player.dart';
@@ -311,6 +312,13 @@ class AiBitApp extends StatelessWidget {
             database: context.read<AppDatabase>(),
             settings: context.read<SettingsService>(),
           ),
+        ),
+        // Not lazy: it should count from launch, not from the first frame
+        // that happens to show the figure.
+        ChangeNotifierProvider<TodayUsage>(
+          lazy: false,
+          create: (context) =>
+              TodayUsage(estimate: context.read<DataUsageService>())..start(),
         ),
         // Declared after the four above so context.read finds them: a provider
         // can only read providers listed before it in the same MultiProvider.

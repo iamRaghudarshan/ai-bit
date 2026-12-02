@@ -21,6 +21,9 @@ import '../data/network_service.dart';
 import '../data/ranker_trainer.dart';
 import '../player/playback_controller.dart';
 import 'widgets/cast_button.dart';
+import 'data_usage_page.dart';
+import '../data/download_manager.dart' show formatBytes;
+import '../data/today_usage.dart';
 import 'widgets/feed_impressions.dart';
 import 'widgets/feed_preview.dart';
 import 'widgets/responsive_feed.dart';
@@ -904,6 +907,7 @@ class HomePageState extends State<HomePage>
         },
       ),
       actions: [
+        const _TodayUsageLabel(),
         if (CastButton.isSupported)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
@@ -1649,4 +1653,54 @@ class _KidsTimeUp extends StatelessWidget {
         'Kids time is up. More videos tomorrow.\n\nA grown-up can change the '
         'daily limit in Settings.',
   );
+}
+
+/// Today's data, in small grey type in the gap left of the top-bar icons.
+///
+/// Measured on Android (every byte the app moved), the video estimate on iOS,
+/// which says so with "≈" - see [TodayUsage]. Taps through to the full data
+/// usage screen.
+class _TodayUsageLabel extends StatelessWidget {
+  const _TodayUsageLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final TodayUsage usage;
+    try {
+      usage = context.watch<TodayUsage>();
+    } on ProviderNotFoundException {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final style = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 10,
+      height: 1.15,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Semantics(
+      label: 'Data used today ${formatBytes(usage.bytes)}',
+      button: true,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const DataUsagePage()),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${usage.exact ? '' : '≈'}${formatBytes(usage.bytes)}',
+                style: style?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text('today', style: style),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -207,6 +207,15 @@ class SoundOnlyStreams {
   /// Bytes fetched from googlevideo, for the probe to measure.
   int bytesFetched = 0;
 
+  /// Every byte this process has handed the player over loopback, ever.
+  ///
+  /// Android's per-app traffic counter includes the loopback interface, so
+  /// the player reading this server's file - a whole video's length of local
+  /// zeros per song - was booked as data used: "today" read 44.7 MB where
+  /// the network had carried 14.8 MB (emulator, 2 December 2026).
+  /// `TodayUsage` subtracts this. Static because there is one per process.
+  static int loopbackBytesServed = 0;
+
   final Map<String, String> headers;
 
   HttpServer? _server;
@@ -428,6 +437,7 @@ class SoundOnlyStreams {
         final end = math.min(start + bytes.length - 1, to);
         res.add(Uint8List.sublistView(bytes, at - start, end - start + 1));
         await res.flush();
+        loopbackBytesServed += end - at + 1;
         at = end + 1;
         continue;
       }
@@ -442,6 +452,7 @@ class SoundOnlyStreams {
         final end = math.min(c.offset + c.size - 1, to);
         res.add(Uint8List.sublistView(bytes, at - c.offset, end - c.offset + 1));
         await res.flush();
+        loopbackBytesServed += end - at + 1;
         _evictBefore(s, i - 8);
         at = end + 1;
         continue;
@@ -458,6 +469,7 @@ class SoundOnlyStreams {
         final n = math.min(stop - at, _zeros.length);
         res.add(Uint8List.sublistView(_zeros, 0, n));
         await res.flush();
+        loopbackBytesServed += n;
         at += n;
       }
     }
