@@ -356,6 +356,108 @@ class YoutubeBrowseClient {
     return null;
   }
 
+  /// `params` for a channel's Posts (community) tab, which answers an
+  /// anonymous browse (`tool/check_channel_posts.dart`).
+  static const _postsTab = 'EgVwb3N0c_IGBAoCSgA=';
+
+  /// The first page of a channel's posts.
+  Future<ChannelPostsPage> channelPosts(String channelId) async =>
+      parseChannelPosts(
+        await _post({'browseId': channelId, 'params': _postsTab}),
+      );
+
+  /// The next page, from [ChannelPostsPage.continuation].
+  Future<ChannelPostsPage> channelPostsMore(String token) async =>
+      parseChannelPosts(await _post({'continuation': token}));
+
+  /// Every `backstagePostRenderer` in a Posts response, in order, with the
+  /// token for the next page. A shared post is shown as its original.
+  static ChannelPostsPage parseChannelPosts(Map<String, dynamic> json) {
+    final renderers = <Map<String, dynamic>>[];
+    _collect(json, 'backstagePostRenderer', renderers);
+    final posts = <ChannelPost>[];
+    final seen = <String>{};
+    for (final p in renderers) {
+      final id = p['postId'];
+      if (id is! String || !seen.add(id)) continue;
+      final attachment = p['backstageAttachment'];
+      final images = <String>[];
+      VideoBrief? video;
+      List<String> poll = const [];
+      String? pollVotes;
+      if (attachment is Map) {
+        final single = attachment['backstageImageRenderer'];
+        final multi = attachment['postMultiImageRenderer'];
+        if (single != null) {
+          final url = _firstThumbnail(single);
+          if (url != null) images.add(url);
+        } else if (multi is Map && multi['images'] is List) {
+          for (final i in multi['images'] as List) {
+            final url = _firstThumbnail(i);
+            if (url != null) images.add(url);
+          }
+        }
+        final v = attachment['videoRenderer'];
+        if (v is Map && v['videoId'] is String) {
+          final owner = <String>[];
+          _collectStrings(v['ownerText'], 'browseId', owner);
+          video = VideoBrief(
+            id: v['videoId'] as String,
+            title: _text(v['title']),
+            author: _text(v['ownerText']).isNotEmpty
+                ? _text(v['ownerText'])
+                : _text(p['authorText']),
+            channelId: owner.isNotEmpty ? owner.first : '',
+            viewCount: _digits(_text(v['viewCountText'])),
+            uploadRaw: _text(v['publishedTimeText']).nullIfEmpty,
+          );
+        }
+        final pollRenderer = attachment['pollRenderer'];
+        if (pollRenderer is Map) {
+          final choices = pollRenderer['choices'];
+          if (choices is List) {
+            poll = [
+              for (final c in choices)
+                if (c is Map) _text(c['text']),
+            ];
+          }
+          pollVotes = _text(pollRenderer['totalVotes']).nullIfEmpty;
+        }
+      }
+      final authorIds = <String>[];
+      _collectStrings(p['authorEndpoint'], 'browseId', authorIds);
+      final replies = <Map<String, dynamic>>[];
+      _collect(p['actionButtons'], 'replyButton', replies);
+      final replyRenderer =
+          replies.isEmpty ? null : replies.first['buttonRenderer'];
+      final replyText = replyRenderer is Map
+          ? _text(replyRenderer['text']).trim()
+          : '';
+      posts.add(ChannelPost(
+        id: id,
+        author: _text(p['authorText']),
+        channelId: authorIds.isEmpty ? '' : authorIds.first,
+        avatarUrl: _firstThumbnail(p['authorThumbnail']),
+        text: _text(p['contentText']),
+        published: _text(p['publishedTimeText']),
+        likes: _text(p['voteCount']).trim(),
+        comments: replyText.isEmpty ? null : replyText,
+        images: images,
+        video: video,
+        poll: poll,
+        pollVotes: pollVotes,
+      ));
+    }
+    // The last continuation is the one at the foot of the list.
+    final continuations = <Map<String, dynamic>>[];
+    _collect(json, 'continuationItemRenderer', continuations);
+    return ChannelPostsPage(
+      posts: posts,
+      continuation:
+          continuations.isEmpty ? null : _firstToken(continuations.last),
+    );
+  }
+
   /// A channel's About panel, from [ChannelInfo.aboutToken].
   Future<ChannelAbout?> channelAbout(String token) async =>
       parseChannelAbout(await _post({'continuation': token}));
@@ -1411,6 +1513,47 @@ class PlaylistPageData {
 
   final PlaylistBrief header;
   final List<VideoBrief> videos;
+  final String? continuation;
+}
+
+/// One post on a channel's Posts tab.
+class ChannelPost {
+  const ChannelPost({
+    required this.id,
+    required this.author,
+    required this.channelId,
+    this.avatarUrl,
+    required this.text,
+    required this.published,
+    required this.likes,
+    this.comments,
+    this.images = const [],
+    this.video,
+    this.poll = const [],
+    this.pollVotes,
+  });
+
+  final String id;
+  final String author;
+  final String channelId;
+  final String? avatarUrl;
+  final String text;
+  final String published;
+
+  /// As YouTube prints it ("12K"), empty when hidden.
+  final String likes;
+  final String? comments;
+  final List<String> images;
+  final VideoBrief? video;
+
+  /// A poll's choices, in order; empty when the post has none.
+  final List<String> poll;
+  final String? pollVotes;
+}
+
+class ChannelPostsPage {
+  const ChannelPostsPage({required this.posts, this.continuation});
+  final List<ChannelPost> posts;
   final String? continuation;
 }
 

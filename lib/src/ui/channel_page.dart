@@ -13,6 +13,7 @@ import '../data/subscription_activity.dart';
 import '../data/yt_repository.dart';
 import 'playlist_page.dart';
 import 'watch_page.dart';
+import 'widgets/channel_posts.dart';
 import 'widgets/library_widgets.dart';
 import 'widgets/responsive_feed.dart';
 import 'widgets/sheets.dart';
@@ -69,7 +70,7 @@ class _TabFeed {
   String? error;
 }
 
-enum _Kind { videos, shorts, live, playlists }
+enum _Kind { videos, shorts, live, playlists, posts }
 
 class _ChannelPageState extends State<ChannelPage>
     with TickerProviderStateMixin {
@@ -159,6 +160,10 @@ class _ChannelPageState extends State<ChannelPage>
       if (tabs == null || tabs.contains('shorts')) _Kind.shorts,
       if (tabs == null || tabs.contains('streams')) _Kind.live,
       if (tabs == null || tabs.contains('playlists')) _Kind.playlists,
+      // Only when the channel lists it: an empty Posts tab cannot drop out
+      // on its own the way the video tabs do.
+      if (tabs != null && (tabs.contains('posts') || tabs.contains('community')))
+        _Kind.posts,
     ];
     if (kinds.contains(_Kind.shorts)) _startTab(_shorts);
     if (kinds.contains(_Kind.live)) _startTab(_live);
@@ -202,6 +207,7 @@ class _ChannelPageState extends State<ChannelPage>
         _Kind.shorts => _shorts.loading || _shorts.videos.isNotEmpty,
         _Kind.live => _live.loading || _live.videos.isNotEmpty,
         _Kind.playlists => _loadingPlaylists || _playlists.isNotEmpty,
+        _Kind.posts => true,
       };
     }).toList();
     _setKinds(kinds);
@@ -431,6 +437,7 @@ class _ChannelPageState extends State<ChannelPage>
                         _Kind.shorts => 'Shorts',
                         _Kind.live => 'Live',
                         _Kind.playlists => 'Playlists',
+                        _Kind.posts => 'Posts',
                       },
                     ),
                 ],
@@ -451,6 +458,7 @@ class _ChannelPageState extends State<ChannelPage>
                 _Kind.live => _buildFeed(_live, 'No streams',
                     'This channel has not gone live.'),
                 _Kind.playlists => _buildPlaylists(),
+                _Kind.posts => ChannelPostsTab(channelId: widget.channelId),
               },
           ],
         ),

@@ -1029,6 +1029,12 @@ class YtRepository {
   Future<List<PlaylistBrief>> channelPlaylists(String channelId) =>
       _browse.channelPlaylists(channelId);
 
+  Future<ChannelPostsPage> channelPosts(String channelId) =>
+      _browse.channelPosts(channelId);
+
+  Future<ChannelPostsPage> channelPostsMore(String token) =>
+      _browse.channelPostsMore(token);
+
   /// Title and length of a YouTube playlist.
   Future<PlaylistBrief> playlistInfo(String playlistId) async {
     final p = await _yt.playlists.get(playlistId);
