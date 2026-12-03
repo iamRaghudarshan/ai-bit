@@ -22,6 +22,7 @@ import '../data/yt_repository.dart';
 import '../player/playback_controller.dart';
 import 'channel_page.dart';
 import 'widgets/comments_sheet.dart';
+import 'widgets/offline_view.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
 
@@ -527,6 +528,21 @@ class ShortsPageState extends State<ShortsPage> {
       );
     }
 
+    if (_shorts.isEmpty && isOffline(context)) {
+      return ReloadOnReconnect(
+        onReconnect: () {
+          _refreshToken++;
+          _load();
+        },
+        child: OfflineView(
+          onDark: true,
+          onRetry: () {
+            _refreshToken++;
+            _load();
+          },
+        ),
+      );
+    }
     if (_shorts.isEmpty) {
       return EmptyState(
         icon: Icons.smart_display_outlined,

@@ -26,6 +26,7 @@ import '../data/download_manager.dart' show formatBytes;
 import '../data/today_usage.dart';
 import 'widgets/feed_impressions.dart';
 import 'widgets/feed_preview.dart';
+import 'widgets/offline_view.dart';
 import 'widgets/responsive_feed.dart';
 import 'widgets/sheets.dart';
 import 'widgets/shorts_shelf.dart';
@@ -865,6 +866,9 @@ class HomePageState extends State<HomePage>
 
     final scheme = Theme.of(context).colorScheme;
     final headerHeight = _toolbarHeight + bottomHeight;
+    // Watched so the offline page appears and goes the moment the
+    // connection changes.
+    isOffline(context);
     // The header is drawn OVER the feed, not inside its scroll view. Inside
     // it (a floating SliverAppBar, as it was), every tap during a fling is
     // swallowed: a scrolling Scrollable ignores pointers on its whole
@@ -998,7 +1002,12 @@ class HomePageState extends State<HomePage>
             _onScroll(n, headerHeight);
             return false;
           },
-          child: Stack(
+          child: ReloadOnReconnect(
+            // Back online with nothing on screen: fill it, as YouTube does.
+            onReconnect: () {
+              if (_feed.isEmpty && !_loading) _refresh();
+            },
+            child: Stack(
             children: [
               RefreshIndicator(
                 key: _refreshKey,
@@ -1048,6 +1057,7 @@ class HomePageState extends State<HomePage>
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -1074,6 +1084,14 @@ class HomePageState extends State<HomePage>
   /// The feed under the header: skeleton, empty state, or the cards.
   List<Widget> _feedSlivers({required bool kids}) {
     if (_loading) return const [FeedSkeleton(count: 4, sliver: true)];
+    if (_feed.isEmpty && isOffline(context)) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: OfflineView(onRetry: _refresh),
+        ),
+      ];
+    }
     if (_feed.isEmpty) {
       // Nothing followed yet is not a broken feed, so it gets an invitation
       // and a way back to All rather than a Retry that would fetch nothing

@@ -10,6 +10,7 @@ import 'channel_page.dart';
 import 'manage_subscriptions_page.dart';
 import 'watch_page.dart';
 import 'widgets/library_widgets.dart';
+import 'widgets/offline_view.dart';
 import 'widgets/responsive_feed.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
@@ -467,6 +468,11 @@ class SubscriptionsPageState extends State<SubscriptionsPage> {
             const Padding(
               padding: EdgeInsets.all(8),
               child: SizedBox(height: 400, child: FeedSkeleton(count: 2)),
+            )
+          else if (isOffline(context))
+            ReloadOnReconnect(
+              onReconnect: reload,
+              child: OfflineView(onRetry: reload),
             )
           else
             EmptyState(

@@ -11,6 +11,7 @@ import 'player_sheet.dart';
 import 'player_sheet_controller.dart';
 import 'shorts_page.dart';
 import 'subscriptions_page.dart';
+import 'widgets/offline_view.dart';
 
 /// Bottom-nav shell matching YouTube's destinations: Home, Shorts,
 /// Subscriptions, You. Search is not a tab — it lives in the Home top bar,
@@ -419,6 +420,14 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
                 right: 0,
                 bottom: reserve,
                 child: MediaQuery(data: contentMedia, child: _contentNavigator),
+              ),
+              // "No connection" / "Back online", just above whatever is
+              // docked at the bottom, as YouTube shows it.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: reserve,
+                child: const ClipRect(child: ConnectionBar()),
               ),
               Positioned(
                 left: 0,

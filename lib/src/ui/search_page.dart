@@ -14,6 +14,7 @@ import 'search_helpers.dart';
 import 'search_result_cards.dart';
 import 'watch_page.dart';
 import 'widgets/responsive_feed.dart';
+import 'widgets/offline_view.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
 
@@ -916,6 +917,12 @@ class SearchPageState extends State<SearchPage>
   Widget _resultsState(BuildContext context) {
     if (_loading) return const FeedSkeleton();
     final items = _visibleItems;
+    if (_error != null && items.isEmpty && isOffline(context)) {
+      return ReloadOnReconnect(
+        onReconnect: _loadFirst,
+        child: OfflineView(onRetry: _loadFirst),
+      );
+    }
     if (_error != null && items.isEmpty) {
       return EmptyState(
         icon: Icons.error_outline,
