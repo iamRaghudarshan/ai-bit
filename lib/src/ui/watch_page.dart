@@ -588,7 +588,6 @@ class _ChannelRow extends StatefulWidget {
 
 class _ChannelRowState extends State<_ChannelRow> {
   ChannelInfo? _info;
-  bool? _subscribed;
 
   @override
   void initState() {
@@ -602,10 +601,7 @@ class _ChannelRowState extends State<_ChannelRow> {
     // The watch page reuses one _Header across videos in the queue, so a new
     // video reaches this row through a rebuild rather than a fresh mount.
     if (old.video.channelId != widget.video.channelId) {
-      setState(() {
-        _info = null;
-        _subscribed = null;
-      });
+      setState(() => _info = null);
       _load();
     }
   }
@@ -613,12 +609,7 @@ class _ChannelRowState extends State<_ChannelRow> {
   Future<void> _load() async {
     final id = widget.video.channelId;
     if (id.isEmpty) return;
-    final db = context.read<AppDatabase>();
     final repo = context.read<YtRepository>();
-
-    final subbed = await db.isSubscribed(id);
-    if (mounted) setState(() => _subscribed = subbed);
-
     try {
       final info = await repo.channelInfo(id);
       if (mounted && id == widget.video.channelId) {
@@ -639,30 +630,11 @@ class _ChannelRowState extends State<_ChannelRow> {
         avatarUrl: widget.video.avatarUrl,
       );
 
-  Future<void> _toggle() async {
-    final db = context.read<AppDatabase>();
-    final messenger = ScaffoldMessenger.of(context);
-    final channel = _channel;
-    if (_subscribed ?? false) {
-      await db.unsubscribe(channel.id);
-      messenger.showSnackBar(
-        SnackBar(content: Text('Unsubscribed from ${channel.title}')),
-      );
-    } else {
-      await db.subscribe(channel);
-      messenger.showSnackBar(
-        SnackBar(content: Text('Subscribed to ${channel.title}')),
-      );
-    }
-    if (mounted) setState(() => _subscribed = !(_subscribed ?? false));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final video = widget.video;
     final scheme = theme.colorScheme;
-    final subscribed = _subscribed ?? false;
     final subLabel = _info?.subscriberLabel;
 
     return Padding(
@@ -734,17 +706,12 @@ class _ChannelRowState extends State<_ChannelRow> {
           ),
           if (video.channelId.isNotEmpty) ...[
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _subscribed == null ? null : _toggle,
-              style: FilledButton.styleFrom(
-                backgroundColor: subscribed
-                    ? scheme.onSurface.withValues(alpha: 0.12)
-                    : scheme.onSurface,
-                foregroundColor: subscribed ? scheme.onSurface : scheme.surface,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                visualDensity: VisualDensity.compact,
-              ),
-              child: Text(subscribed ? 'Subscribed' : 'Subscribe'),
+            // The channel page's pill: Subscribe, then the bell and its
+            // sheet, as on YouTube's watch page.
+            SubscribePill(
+              key: ValueKey('sub-${video.channelId}'),
+              channel: _channel,
+              compact: true,
             ),
           ],
         ],

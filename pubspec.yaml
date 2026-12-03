@@ -88,6 +88,8 @@ dependencies:
   cronet_http: ^1.10.2
   cupertino_http: ^3.2.0
   speech_to_text: ^7.5.0
+  workmanager: ^0.10.10
+  flutter_local_notifications: ^23.0.4
 
 dev_dependencies:
   # Runs the real app on a real emulator/simulator in CI. Neither platform can

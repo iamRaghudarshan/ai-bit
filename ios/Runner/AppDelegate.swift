@@ -2,6 +2,8 @@ import AVKit
 import Flutter
 import MediaPlayer
 import UIKit
+import UserNotifications
+import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -31,6 +33,16 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // New-upload notifications: shown while the app is open too, and the
+    // periodic background check, whose engine needs the plugins registered.
+    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    WorkmanagerPlugin.registerPeriodicTask(
+      withIdentifier: "ai.bit.newUploads",
+      earliestBeginInSeconds: NSNumber(value: 2 * 60 * 60)
+    )
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

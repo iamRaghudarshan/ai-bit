@@ -13,6 +13,7 @@ import 'package:ai_bit/src/data/data_usage_service.dart';
 import 'package:ai_bit/src/data/dlna_client.dart';
 import 'package:ai_bit/src/data/kids_guard.dart';
 import 'package:ai_bit/src/data/live_chat_client.dart';
+import 'package:ai_bit/src/data/upload_notifier.dart';
 import 'package:ai_bit/src/data/custom_feeds.dart';
 import 'package:ai_bit/src/data/interests.dart';
 import 'package:ai_bit/src/data/models.dart';
@@ -46,6 +47,59 @@ import 'package:ai_bit/src/core/seek_session.dart';
 import 'package:ai_bit/src/core/storyboard.dart';
 
 void main() {
+  group('new-upload notifications', () {
+    const feed = '<feed><title>Chan</title><published>2008-03-21T15:25:54+00:00</published>'
+        '<entry><yt:videoId>AAAAAAAAAAA</yt:videoId><title>Old &amp; gold</title>'
+        '<link rel="alternate" href="https://www.youtube.com/watch?v=AAAAAAAAAAA"/>'
+        '<published>2026-12-01T10:00:00+00:00</published></entry>'
+        '<entry><yt:videoId>BBBBBBBBBBB</yt:videoId><title>New</title>'
+        '<link rel="alternate" href="https://www.youtube.com/watch?v=BBBBBBBBBBB"/>'
+        '<published>2026-12-03T10:00:00+00:00</published></entry>'
+        '<entry><yt:videoId>CCCCCCCCCCC</yt:videoId><title>A short</title>'
+        '<link rel="alternate" href="https://www.youtube.com/shorts/CCCCCCCCCCC"/>'
+        '<published>2026-12-03T11:00:00+00:00</published></entry></feed>';
+    final now = DateTime.utc(2026, 12, 3, 12);
+    test('reads the entries, newest first, not the channel published line', () {
+      final e = parseChannelFeed(feed);
+      expect(e.map((x) => x.videoId), ['CCCCCCCCCCC', 'BBBBBBBBBBB', 'AAAAAAAAAAA']);
+      expect(e.last.title, 'Old & gold');
+      expect(e.first.isShort, isTrue);
+    });
+    test('a channel seen for the first time announces nothing', () {
+      expect(
+        uploadsToAnnounce(parseChannelFeed(feed),
+            level: BellLevel.all, since: null, now: now),
+        isEmpty,
+      );
+    });
+    test('All announces every new upload; None nothing', () {
+      final since = DateTime.utc(2026, 12, 2);
+      final e = parseChannelFeed(feed);
+      expect(
+        uploadsToAnnounce(e, level: BellLevel.all, since: since, now: now)
+            .map((x) => x.videoId),
+        ['CCCCCCCCCCC', 'BBBBBBBBBBB'],
+      );
+      expect(uploadsToAnnounce(e, level: BellLevel.none, since: since, now: now), isEmpty);
+    });
+    test('Personalized: the newest long video, at most every 12 hours', () {
+      final since = DateTime.utc(2026, 12, 2);
+      final e = parseChannelFeed(feed);
+      expect(
+        uploadsToAnnounce(e, level: BellLevel.personalized, since: since, now: now)
+            .map((x) => x.videoId),
+        ['BBBBBBBBBBB'],
+      );
+      expect(
+        uploadsToAnnounce(e,
+            level: BellLevel.personalized,
+            since: since,
+            lastAnnounced: now.subtract(const Duration(hours: 3)),
+            now: now),
+        isEmpty,
+      );
+    });
+  });
   group('live chat', () {
     test('reads lines, badges, emoji, Super Chats and the next poll', () {
       final page = LiveChatClient.parsePage({

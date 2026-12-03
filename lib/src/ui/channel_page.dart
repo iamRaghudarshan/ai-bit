@@ -7,12 +7,14 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/app_navigator.dart';
 import '../core/theme.dart';
 import '../data/browse_client.dart';
+import '../data/upload_notifier.dart';
 import '../data/db.dart';
 import '../data/models.dart';
 import '../data/subscription_activity.dart';
 import '../data/yt_repository.dart';
 import 'playlist_page.dart';
 import 'watch_page.dart';
+import 'widgets/bell_sheet.dart';
 import 'widgets/channel_posts.dart';
 import 'widgets/library_widgets.dart';
 import 'widgets/responsive_feed.dart';
@@ -792,9 +794,9 @@ class _SubscribePlaceholder extends StatelessWidget {
 ///
 /// Local only: without a Google account there is nothing to sync to, so this
 /// follows the channel on this device and drives the Subscriptions feed. The
-/// bell is drawn because YouTube draws it, but there are no notifications to
-/// choose between — the sheet says so rather than offering switches that do
-/// nothing.
+/// bell is YouTube's - All, Personalized (the default), None - and drives the
+/// new-upload notifications ([UploadNotifier]), checked from the channel's
+/// public feed in the background.
 class SubscribePill extends StatefulWidget {
   const SubscribePill({super.key, required this.channel, this.compact = false});
 
@@ -809,6 +811,7 @@ class SubscribePill extends StatefulWidget {
 
 class _SubscribePillState extends State<SubscribePill> {
   bool? _subscribed;
+  BellLevel _bell = BellLevel.personalized;
 
   @override
   void initState() {
@@ -816,11 +819,25 @@ class _SubscribePillState extends State<SubscribePill> {
     _refresh();
   }
 
+  @override
+  void didUpdateWidget(SubscribePill old) {
+    super.didUpdateWidget(old);
+    if (old.channel.id != widget.channel.id) {
+      _subscribed = null;
+      _refresh();
+    }
+  }
+
   Future<void> _refresh() async {
-    final yes = await context.read<AppDatabase>().isSubscribed(
-      widget.channel.id,
-    );
-    if (mounted) setState(() => _subscribed = yes);
+    final id = widget.channel.id;
+    final yes = await context.read<AppDatabase>().isSubscribed(id);
+    final bell = await UploadNotifier.level(id);
+    if (mounted && id == widget.channel.id) {
+      setState(() {
+        _subscribed = yes;
+        _bell = bell;
+      });
+    }
   }
 
   Future<void> _subscribe() async {
@@ -833,33 +850,21 @@ class _SubscribePillState extends State<SubscribePill> {
   }
 
   Future<void> _manage() async {
-    final unsubscribe = await showModalBottomSheet<bool>(
-      useRootNavigator: true,
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              enabled: false,
-              leading: Icon(Icons.notifications_off_outlined),
-              title: Text('Notifications'),
-              subtitle: Text(
-                'Not available — they need a Google account, and '
-                'subscriptions here live on this device only.',
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_remove_outlined),
-              title: const Text('Unsubscribe'),
-              onTap: () => Navigator.pop(sheetContext, true),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (unsubscribe != true || !mounted) return;
+    final choice = await showBellSheet(context, _bell);
+    if (choice == null || !mounted) return;
+    if (choice is BellSet) {
+      await UploadNotifier.setLevel(widget.channel.id, choice.level);
+      if (!mounted) return;
+      setState(() => _bell = choice.level);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(switch (choice.level) {
+          BellLevel.all => "You'll get all notifications",
+          BellLevel.personalized => "You'll get personalized notifications",
+          BellLevel.none => "You won't get notifications",
+        }),
+      ));
+      return;
+    }
     final yes = await confirmAction(
       context,
       title: 'Unsubscribe from ${widget.channel.title}?',
@@ -903,12 +908,12 @@ class _SubscribePillState extends State<SubscribePill> {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: const [
-          Icon(Icons.notifications_none, size: 20),
-          SizedBox(width: 6),
-          Text('Subscribed', style: TextStyle(fontWeight: FontWeight.w600)),
-          SizedBox(width: 2),
-          Icon(Icons.keyboard_arrow_down, size: 20),
+        children: [
+          Icon(bellIcon(_bell), size: 20),
+          const SizedBox(width: 6),
+          const Text('Subscribed', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 2),
+          const Icon(Icons.keyboard_arrow_down, size: 20),
         ],
       ),
     );

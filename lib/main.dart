@@ -10,6 +10,7 @@ import 'dart:async';
 import 'src/core/app_navigator.dart';
 import 'src/core/incoming_links.dart';
 import 'src/core/theme.dart';
+import 'src/data/upload_notifier.dart';
 import 'src/data/attestation/attestation_service.dart';
 import 'src/data/battery_service.dart';
 import 'src/data/data_usage_service.dart';
@@ -74,6 +75,14 @@ Future<void> main() async {
       if (link != null) _openIncomingLink(link);
     });
     IncomingLinks.listen(_openIncomingLink);
+    // New-upload notifications: a tapped one opens its video, like a link.
+    UploadNotifier.tapped.addListener(() {
+      final id = UploadNotifier.tapped.value;
+      if (id == null) return;
+      UploadNotifier.tapped.value = null;
+      _openIncomingLink('https://youtu.be/$id');
+    });
+    unawaited(UploadNotifier.start());
     // The HD-unlock token takes a bot check to mint; done now, behind the
     // feed, so the first video does not pay for it. A few seconds late so it
     // does not compete with the feed for the first paint.
