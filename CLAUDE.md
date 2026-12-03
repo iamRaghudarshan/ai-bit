@@ -80,7 +80,16 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.34.4, build 172; iOS 2.34.4, build 173.**
+**Latest Android build is 2.35.1, build 177; iOS 2.35.1, build 176.**
+Published to `safenesthub.in` (`614dac9e…79d3`, served copy hashed; CI APK
+checked on AIBitPhone over existing data). 2.35.0 (Android 175, iOS 174)
+is the YouTube-parity wave below; 2.35.1 makes the ambient glow scroll away
+with the page and fade into it (it hung over the list with a hard edge).
+Still open from that gap list, deferred by the user: tappable timestamps
+in comments/descriptions (easy), HD for most videos (needs SABR). Voice
+search with real speech and every iOS path remain untested on a device.
+
+Previously: Android 2.34.4, build 172; iOS 2.34.4, build 173.
 Published to `safenesthub.in` (`6b242d4b…087c`, served copy hashed; CI APK
 checked on the emulator over existing data). 2.34.4 makes the iPhone's
 "today" real bytes: AVPlayer access-log `numberOfBytesTransferred` per item
