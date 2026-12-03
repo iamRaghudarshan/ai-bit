@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui show ImageFilter;
 import 'dart:ui' show lerpDouble;
 
 import 'package:better_player_plus/better_player_plus.dart';
@@ -11,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../core/seek_session.dart' show swipeEntersFullscreen;
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../data/settings.dart';
 import '../player/floating_player.dart';
 import '../player/playback_controller.dart';
 import 'player_sheet_controller.dart';
@@ -105,6 +107,10 @@ class _PlayerSheetState extends State<PlayerSheet>
   Widget? _body;
   Widget? _video;
   Widget? _mini;
+  Widget? _ambient;
+
+  /// The ambient-mode setting, read in build for the layout.
+  bool _ambientOn = true;
 
   @override
   void initState() {
@@ -295,6 +301,7 @@ class _PlayerSheetState extends State<PlayerSheet>
     final onShorts = context.select<PlaybackController, bool>(
       (p) => p.onShortsSurface,
     );
+    _ambientOn = context.select<SettingsService, bool>((s) => s.ambientMode);
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
@@ -342,6 +349,7 @@ class _PlayerSheetState extends State<PlayerSheet>
         child: _PlayerSurface(video: video),
       ),
     );
+    _ambient = _AmbientGlow(video: video);
     _mini = Material(
       type: MaterialType.transparency,
       child: FadeTransition(
@@ -382,6 +390,7 @@ class _PlayerSheetState extends State<PlayerSheet>
         ? AppColors.darkElevated
         : AppColors.lightSurface;
     final bodyHeight = math.max(0.0, height - safeTop - videoHeight);
+    final ambient = theme.brightness == Brightness.dark && _ambientOn;
 
     final miniLayer = GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -429,6 +438,21 @@ class _PlayerSheetState extends State<PlayerSheet>
               height: math.max(0.0, panelBottom - panelTop),
               child: ColoredBox(color: Color.lerp(barColor, pageColor, t)!),
             ),
+            // Ambient mode: the video's colours glowing out above and below
+            // the picture, fading in once the page is open.
+            if (ambient && t > 0.5)
+              Positioned(
+                left: 0,
+                top: panelTop,
+                width: width,
+                height: safeTop + videoHeight + _AmbientGlow.reach,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: ((t - 0.5) * 2).clamp(0.0, 1.0),
+                    child: _ambient,
+                  ),
+                ),
+              ),
             Positioned(
               left: 0,
               top: panelTop + safeTop + videoHeight,
@@ -749,4 +773,48 @@ class _PlaybackError extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The glow behind the player in ambient mode: the video's own picture,
+/// blurred far past recognition and faded out down the page. YouTube samples
+/// the playing frames; the native player draws into a texture this app
+/// cannot read, so the colours come from the video's thumbnail.
+class _AmbientGlow extends StatelessWidget {
+  const _AmbientGlow({required this.video});
+
+  final VideoBrief video;
+
+  /// How far the glow reaches below the picture into the page.
+  static const reach = 220.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x99FFFFFF), Color(0x66FFFFFF), Color(0x00FFFFFF)],
+          stops: [0, 0.55, 1],
+        ).createShader(rect),
+        child: ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: 60,
+            sigmaY: 60,
+            tileMode: TileMode.decal,
+          ),
+          child: Transform.scale(
+            scale: 1.3,
+            child: CachedNetworkImage(
+              imageUrl: video.thumbUrl,
+              fit: BoxFit.cover,
+              fadeInDuration: const Duration(milliseconds: 400),
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

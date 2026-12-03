@@ -325,6 +325,13 @@ Future<void> showPlayerMoreSheet(BuildContext context) {
                         }
                       },
                     ),
+                    if (Theme.of(context).brightness == Brightness.dark)
+                      SwitchListTile(
+                        secondary: const Icon(Icons.light_mode_outlined),
+                        title: const Text('Ambient mode'),
+                        value: settings.ambientMode,
+                        onChanged: (v) => settings.ambientMode = v,
+                      ),
                     SwitchListTile(
                       secondary: const Icon(Icons.analytics_outlined),
                       title: const Text('Stats for nerds'),

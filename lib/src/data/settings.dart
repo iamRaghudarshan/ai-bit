@@ -27,6 +27,7 @@ class SettingsService extends ChangeNotifier {
   static const _kSpeed = 'playback_speed';
   static const _kAudioOnly = 'audio_only';
   static const _kAutoplay = 'autoplay_next';
+  static const _kAmbient = 'ambient_mode';
   static const _kBackground = 'background_playback';
   static const _kLockedAudio = 'audio_only_when_locked';
   static const _kRepeat = 'repeat_mode';
@@ -97,6 +98,11 @@ class SettingsService extends ChangeNotifier {
 
   bool get autoplayNext => _prefs.getBool(_kAutoplay) ?? true;
   set autoplayNext(bool value) => _write(_kAutoplay, value);
+
+  /// YouTube's ambient mode: the video's colours glow around the player in
+  /// dark theme. On by default, as there.
+  bool get ambientMode => _prefs.getBool(_kAmbient) ?? true;
+  set ambientMode(bool value) => _write(_kAmbient, value);
 
   static const _kKidsMode = 'kids_mode';
 
