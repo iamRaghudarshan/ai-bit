@@ -155,6 +155,7 @@ class UploadNotifier {
       onDidReceiveNotificationResponse: foreground
           ? (r) {
               final id = r.payload;
+              debugPrint('AI BIT bell: notification tapped ($id)');
               if (id != null && id.isNotEmpty) tapped.value = id;
             }
           : null,
@@ -181,9 +182,32 @@ class UploadNotifier {
         constraints: Constraints(networkType: NetworkType.connected),
         existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
       );
+      if (_bellTest) await _queueTestRun();
     } catch (e) {
       debugPrint('AI BIT bell: start failed — $e');
     }
+  }
+
+  /// Local test builds only (`--dart-define=AIBIT_BELL_TEST=true`): rewinds
+  /// every cursor two days and queues a one-off run of the real background
+  /// task, so a notification can be seen without waiting for an upload and
+  /// the two-hour period. Compiled out of every CI build.
+  static const _bellTest = bool.fromEnvironment('AIBIT_BELL_TEST');
+
+  static Future<void> _queueTestRun() async {
+    final subs = await _subscriptions();
+    final since = await _map(_kSince);
+    final back = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(days: 2))
+        .toIso8601String();
+    for (final s in subs) {
+      since[s.id] = back;
+    }
+    await _save(_kSince, since);
+    await _save(_kAnnounced, {});
+    await Workmanager().registerOneOffTask('$task.test', task);
+    debugPrint('AI BIT bell: test run queued for ${subs.length} channels');
   }
 
   /// Asks for notification permission (Android 13+, iOS) the first time a
@@ -303,6 +327,10 @@ class UploadNotifier {
           channelDescription:
               'New videos from channels whose bell is on',
           importance: Importance.defaultImportance,
+          icon: 'ic_stat_bell',
+          // Its own bundle: without a group Android folds uploads in with
+          // the "now playing" notifications, which YouTube keeps apart.
+          groupKey: 'ai.bit.new_uploads',
           largeIcon: avatar == null ? null : FilePathAndroidBitmap(avatar),
           styleInformation: thumb == null
               ? BigTextStyleInformation(text)
