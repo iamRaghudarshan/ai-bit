@@ -112,6 +112,9 @@ class _PlayerSheetState extends State<PlayerSheet>
   /// The ambient-mode setting, read in build for the layout.
   bool _ambientOn = true;
 
+  /// How far the watch page is scrolled; moves and fades the ambient glow.
+  final _bodyScroll = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
@@ -133,6 +136,7 @@ class _PlayerSheetState extends State<PlayerSheet>
     _playback.setMinimised(false);
     _dismissAnim.dispose();
     _dismiss.dispose();
+    _bodyScroll.dispose();
     // The bubble is a handle back to something that is playing. Once the
     // player layer is gone there is nothing for it to be a handle to.
     FloatingPlayer.stop();
@@ -253,6 +257,9 @@ class _PlayerSheetState extends State<PlayerSheet>
   /// Pulling the page down from its top minimises, as dragging the video does.
   bool _onBodyScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    // The ambient glow belongs to the top of the page and scrolls away
+    // with it, as on YouTube, instead of hanging over the list.
+    _bodyScroll.value = math.max(0.0, n.metrics.pixels);
     final sheet = widget.controller;
     if (n is OverscrollNotification &&
         n.dragDetails != null &&
@@ -349,6 +356,7 @@ class _PlayerSheetState extends State<PlayerSheet>
         child: _PlayerSurface(video: video),
       ),
     );
+    _bodyScroll.value = 0; // a new video's page opens at its top
     _ambient = _AmbientGlow(video: video);
     _mini = Material(
       type: MaterialType.transparency,
@@ -447,9 +455,27 @@ class _PlayerSheetState extends State<PlayerSheet>
                 width: width,
                 height: safeTop + videoHeight + _AmbientGlow.reach,
                 child: IgnorePointer(
-                  child: Opacity(
-                    opacity: ((t - 0.5) * 2).clamp(0.0, 1.0),
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _bodyScroll,
                     child: _ambient,
+                    builder: (context, scrolled, glow) {
+                      // Rides up with the page and is gone by the time the
+                      // first row under it has scrolled past the picture.
+                      final away = (scrolled / _AmbientGlow.reach).clamp(
+                        0.0,
+                        1.0,
+                      );
+                      return Opacity(
+                        opacity: ((t - 0.5) * 2).clamp(0.0, 1.0) * (1 - away),
+                        child: Transform.translate(
+                          offset: Offset(
+                            0,
+                            -math.min(scrolled, _AmbientGlow.reach),
+                          ),
+                          child: glow,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -789,30 +815,47 @@ class _AmbientGlow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Faded INTO the page colour rather than masked to transparent: a mask
+    // left a hard line across the page where the blurred layer ended, and
+    // the page colour at the bottom edge cannot show a seam.
+    final page = Theme.of(context).scaffoldBackgroundColor;
     return RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x99FFFFFF), Color(0x66FFFFFF), Color(0x00FFFFFF)],
-          stops: [0, 0.55, 1],
-        ).createShader(rect),
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: 60,
-            sigmaY: 60,
-            tileMode: TileMode.decal,
-          ),
-          child: Transform.scale(
-            scale: 1.3,
-            child: CachedNetworkImage(
-              imageUrl: video.thumbUrl,
-              fit: BoxFit.cover,
-              fadeInDuration: const Duration(milliseconds: 400),
-              errorWidget: (_, _, _) => const SizedBox.shrink(),
+      child: ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: 0.55,
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(
+                  sigmaX: 60,
+                  sigmaY: 60,
+                  tileMode: TileMode.clamp,
+                ),
+                child: CachedNetworkImage(
+                  imageUrl: video.thumbUrl,
+                  fit: BoxFit.cover,
+                  fadeInDuration: const Duration(milliseconds: 400),
+                  errorWidget: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
             ),
-          ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    page.withValues(alpha: 0),
+                    page.withValues(alpha: 0),
+                    page.withValues(alpha: 0.7),
+                    page,
+                  ],
+                  stops: const [0, 0.5, 0.8, 1],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
