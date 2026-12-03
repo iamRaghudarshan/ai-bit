@@ -22,6 +22,7 @@ import 'channel_page.dart';
 import 'player_sheet_controller.dart';
 import 'widgets/comments_sheet.dart';
 import 'widgets/description_sheet.dart';
+import 'widgets/live_chat.dart';
 import 'widgets/playlist_panel.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
@@ -417,7 +418,13 @@ class _WatchPageState extends State<WatchPage> with WidgetsBindingObserver {
         _PillRow(video: _video, likeCount: _details?.engagement.likeCount),
         const SizedBox(height: 8),
         const PlaylistPanel(),
-        if (!YtRepository.isPreview) CommentsPreview(videoId: _video.id),
+        // A live stream shows its chat where comments would be, as YouTube
+        // does; a video shows its comments.
+        if (!YtRepository.isPreview &&
+            (_video.isLive || (_details?.isLive ?? false)))
+          LiveChatPreview(key: ValueKey('chat-${_video.id}'), videoId: _video.id)
+        else if (!YtRepository.isPreview)
+          CommentsPreview(videoId: _video.id),
         const Divider(height: 24),
         if (_loadingDetails && _related.isEmpty)
           const Padding(

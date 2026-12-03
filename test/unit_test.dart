@@ -12,6 +12,7 @@ import 'package:ai_bit/src/data/app_lock_service.dart';
 import 'package:ai_bit/src/data/data_usage_service.dart';
 import 'package:ai_bit/src/data/dlna_client.dart';
 import 'package:ai_bit/src/data/kids_guard.dart';
+import 'package:ai_bit/src/data/live_chat_client.dart';
 import 'package:ai_bit/src/data/custom_feeds.dart';
 import 'package:ai_bit/src/data/interests.dart';
 import 'package:ai_bit/src/data/models.dart';
@@ -45,6 +46,67 @@ import 'package:ai_bit/src/core/seek_session.dart';
 import 'package:ai_bit/src/core/storyboard.dart';
 
 void main() {
+  group('live chat', () {
+    test('reads lines, badges, emoji, Super Chats and the next poll', () {
+      final page = LiveChatClient.parsePage({
+        'continuationContents': {
+          'liveChatContinuation': {
+            'continuations': [
+              {
+                'invalidationContinuationData': {
+                  'continuation': 'NEXT',
+                  'timeoutMs': 7000,
+                },
+              },
+            ],
+            'actions': [
+              {
+                'addChatItemAction': {
+                  'item': {
+                    'liveChatTextMessageRenderer': {
+                      'id': 'a',
+                      'authorName': {'simpleText': '@host'},
+                      'message': {
+                        'runs': [
+                          {'text': 'hi '},
+                          {
+                            'emoji': {'emojiId': '👋'},
+                          },
+                        ],
+                      },
+                      'authorBadges': [
+                        {
+                          'liveChatAuthorBadgeRenderer': {
+                            'icon': {'iconType': 'OWNER'},
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                'addChatItemAction': {
+                  'item': {
+                    'liveChatPaidMessageRenderer': {
+                      'id': 'b',
+                      'authorName': {'simpleText': '@fan'},
+                      'purchaseAmountText': {'simpleText': '₹100.00'},
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      expect(page.continuation, 'NEXT');
+      expect(page.waitMs, 7000);
+      expect(page.messages.map((m) => m.text), ['hi 👋', '']);
+      expect(page.messages.first.isOwner, isTrue);
+      expect(page.messages.last.amount, '₹100.00');
+    });
+  });
   group('HLS sound only', () {
     const master = '#EXTM3U\n'
         '#EXT-X-MEDIA:URI="https://g/233/index.m3u8",TYPE=AUDIO,GROUP-ID="233",NAME="Default"\n'
