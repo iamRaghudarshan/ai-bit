@@ -879,15 +879,14 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     if (_soundOnlyEligible &&
         url.startsWith('https://') &&
         !await _remote.airPlayActive()) {
-      final local = await _soundOnly
-          .open(url)
+      final local = await _openSoundOnly(url, hls: sources.isHls)
           .timeout(const Duration(seconds: 6), onTimeout: () => null);
       if (local != null && _soundOnlyEligible && _current?.id == video.id) {
         _soundOnlyOriginal = url;
         _soundOnlyActive = true;
         url = local;
         _noteSoundOnly('On (autoplay): "${video.title}" — '
-            '${_soundOnly.lastNote}');
+            '${_soundOnlyNote(sources.isHls)}');
       }
     }
     final dataSource = _dataSource(
@@ -2865,11 +2864,44 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     // manifest already has its own way down (the track selection above).
     if (video.isShort) return 'Shorts are not switched';
     if (video.isLive || sources.isLive) return 'live streams are not switched';
-    if (sources.isHls || sources.isDash) {
+    // YouTube's own HLS ladder has sound-only renditions to switch to; a
+    // manifest this app generated does not.
+    if (sources.isDash || (sources.isHls && !_isYoutubeHls(sources.url))) {
       return 'this video drops to its lowest quality instead';
     }
     return null;
   }
+
+  static bool _isYoutubeHls(String url) =>
+      url.startsWith('https://manifest.googlevideo.com/');
+
+  /// The sound-only playlist for the YouTube HLS ladder at [master].
+  Future<String?> _hlsSoundOnly(String master) async {
+    try {
+      final r = await http
+          .get(Uri.parse(master))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return null;
+      return hlsSoundOnlyUri(r.body);
+    } catch (e) {
+      debugPrint('AI BIT sound-only: HLS master not read — $e');
+      return null;
+    }
+  }
+
+  /// Opens the sound-only stand-in for [url]: the HLS ladder's own sound
+  /// playlist, or the loopback copy of a progressive file.
+  Future<String?> _openSoundOnly(String url, {required bool hls}) async {
+    if (!hls) return _soundOnly.open(url);
+    final sound = await _hlsSoundOnly(url);
+    _soundOnlyHlsNote = sound == null
+        ? 'this video has no separate sound to switch to.'
+        : 'streaming the sound playlist only (about 0.4 MB a minute).';
+    return sound;
+  }
+
+  String _soundOnlyHlsNote = '';
+  String _soundOnlyNote(bool hls) => hls ? _soundOnlyHlsNote : _soundOnly.lastNote;
 
   /// What the screen-off sound-only switch last did, for the Data usage
   /// screen - the only place an iPhone user can see it, since there are no
@@ -2911,11 +2943,12 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final url = player.betterPlayerDataSource?.url;
     if (url == null || !url.startsWith('https://')) return;
+    final hls = _sources?.isHls ?? false;
     await _remote.beginBackgroundWork();
     try {
-      final local = await _soundOnly.open(url);
+      final local = await _openSoundOnly(url, hls: hls);
       if (local == null) {
-        _noteSoundOnly('Not switched: ${_soundOnly.lastNote}');
+        _noteSoundOnly('Not switched: ${_soundOnlyNote(hls)}');
         return;
       }
       // Everything may have moved while the file's index was fetched.
@@ -2930,7 +2963,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         await player.setResolution(local);
         _soundOnlyActive = true;
         _soundOnlyOriginal = url;
-        _noteSoundOnly('On: "${video.title}" — ${_soundOnly.lastNote}');
+        _noteSoundOnly('On: "${video.title}" — ${_soundOnlyNote(hls)}');
       } catch (e) {
         _noteSoundOnly('Switch failed: $e');
       } finally {
@@ -2960,6 +2993,11 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await player.setResolution(original);
       debugPrint('AI BIT sound-only: off, picture back');
+      // Back on the HLS ladder, whose track list was re-parsed: the saved
+      // quality is chosen again, as on any load.
+      if (_sources?.isHls ?? false) {
+        unawaited(_applyPreferredQualityWhenReady());
+      }
     } catch (e) {
       debugPrint('AI BIT sound-only: switch back failed — $e');
     } finally {

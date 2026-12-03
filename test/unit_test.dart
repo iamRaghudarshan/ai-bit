@@ -45,6 +45,25 @@ import 'package:ai_bit/src/core/seek_session.dart';
 import 'package:ai_bit/src/core/storyboard.dart';
 
 void main() {
+  group('HLS sound only', () {
+    const master = '#EXTM3U\n'
+        '#EXT-X-MEDIA:URI="https://g/233/index.m3u8",TYPE=AUDIO,GROUP-ID="233",NAME="Default"\n'
+        '#EXT-X-MEDIA:URI="https://g/234/index.m3u8",TYPE=AUDIO,GROUP-ID="234",NAME="Default"\n'
+        '#EXT-X-MEDIA:URI="https://g/vtt",TYPE=SUBTITLES,GROUP-ID="vtt"\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=385245,CODECS="avc1,mp4a.40.2",AUDIO="234"\n'
+        'https://g/v1\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=300694,CODECS="avc1,mp4a.40.5",AUDIO="233"\n'
+        'https://g/v0\n';
+    test('picks the sound group the cheapest picture uses', () {
+      expect(hlsSoundOnlyUri(master), 'https://g/233/index.m3u8');
+    });
+    test('a master with muxed sound has nothing to switch to', () {
+      expect(
+        hlsSoundOnlyUri('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://g/v\n'),
+        isNull,
+      );
+    });
+  });
   group('hashtags', () {
     test('finds tags in any script and keeps the text around them', () {
       final runs = splitHashtags('Live now #music #मराठी_गाणी, enjoy');

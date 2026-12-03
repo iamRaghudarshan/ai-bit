@@ -609,3 +609,40 @@ class SoundOnlyStreams {
     _sessions.clear();
   }
 }
+
+/// The sound-only playlist in a YouTube-issued HLS master, or null.
+///
+/// YouTube's ladder carries its sound as separate `TYPE=AUDIO` renditions
+/// (a 48 kb/s HE-AAC group and a 128 kb/s AAC one, measured with
+/// `tool/check_hls_audio.dart`), each a media playlist that serves to the
+/// end. The group the cheapest picture variant uses is the cheapest sound,
+/// which is what playing with the screen off should cost.
+String? hlsSoundOnlyUri(String master) {
+  final lines = master.split(RegExp(r'\r?\n'));
+  final groups = <String, String>{};
+  for (final line in lines) {
+    if (!line.startsWith('#EXT-X-MEDIA:') || !line.contains('TYPE=AUDIO')) {
+      continue;
+    }
+    final uri = RegExp(r'URI="([^"]+)"').firstMatch(line)?.group(1);
+    final group = RegExp(r'GROUP-ID="([^"]+)"').firstMatch(line)?.group(1);
+    if (uri == null || group == null) continue;
+    groups.putIfAbsent(group, () => uri);
+  }
+  if (groups.isEmpty) return null;
+  String? best;
+  var bestBandwidth = 1 << 62;
+  for (final line in lines) {
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    final group = RegExp(r'AUDIO="([^"]+)"').firstMatch(line)?.group(1);
+    final bw = int.tryParse(
+      RegExp(r'[:,]BANDWIDTH=(\d+)').firstMatch(line)?.group(1) ?? '',
+    );
+    if (group == null || bw == null || !groups.containsKey(group)) continue;
+    if (bw < bestBandwidth) {
+      bestBandwidth = bw;
+      best = groups[group];
+    }
+  }
+  return best ?? groups.values.first;
+}
