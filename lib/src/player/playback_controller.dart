@@ -581,6 +581,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       final owner = shorts ? shortsOwner : null;
       surfaceChanged =
           shorts != _shortsSurface || !identical(owner, _shortsOwner);
+      // Off the Shorts player, the standby Short is only memory and data.
+      if (!shorts) _disposeStandby();
       _shortsSurface = shorts;
       _shortsOwner = owner;
     }
@@ -896,7 +898,42 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       isDash: sources.isDash,
     );
 
-    if (_player == null) {
+    final standby = _standby;
+    if (standby != null &&
+        _standbyReady &&
+        _standbyId == video.id &&
+        _player != null &&
+        _shortsSurface &&
+        video.isShort &&
+        standby.betterPlayerDataSource?.url == url) {
+      // The next Short is already loaded and paused on its first frame in
+      // the standby player: swap it in rather than loading the source again,
+      // which is why a swipe starts at once, as on YouTube.
+      final old = _player!;
+      old.videoPlayerController?.removeListener(_onValueChanged);
+      old.removeEventsListener(_onPlayerEvent);
+      _standby = null;
+      _standbyId = null;
+      _standbyReady = false;
+      _player = standby
+        ..setBetterPlayerGlobalKey(playerKey)
+        ..addEventsListener(_onPlayerEvent);
+      _applyPresentation(standby, video);
+      await standby.setVolume(_shortsMuted ? 0 : 1);
+      if (startAt != null) await standby.seekTo(startAt);
+      await standby.play();
+      notifyListeners();
+      // After the page has rebuilt onto the new player.
+      Timer(const Duration(milliseconds: 800), () {
+        try {
+          unawaited(old.pause());
+          old.dispose(forceDispose: true);
+        } catch (e) {
+          debugPrint('AI BIT: old Shorts player not disposed - $e');
+        }
+      });
+      debugPrint('AI BIT start: ${video.id} promoted from standby');
+    } else if (_player == null) {
       _player = BetterPlayerController(_configuration(startAt: startAt))
         ..setBetterPlayerGlobalKey(playerKey)
         ..addEventsListener(_onPlayerEvent);
@@ -1146,6 +1183,71 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  // ------------------------------------------------------ Shorts standby
+
+  /// The next Short, loaded in a second native player and paused on its
+  /// first frame, so the swipe to it starts at once - how YouTube's Shorts
+  /// player does it. Only the Shorts surface uses it; long-form keeps the
+  /// one player.
+  BetterPlayerController? _standby;
+  String? _standbyId;
+  bool _standbyReady = false;
+
+  /// Loads [next] into the standby player. Not on data saver or mobile
+  /// saving, where loading a Short that may never be watched is the cost
+  /// being avoided.
+  Future<void> prepareShortStandby(VideoBrief next) async {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
+    if (!_shortsSurface || !next.isShort) return;
+    if (_config.dataSaver || _mobileSaving || !_foreground) return;
+    if (_standbyId == next.id) return;
+    _disposeStandby();
+    _standbyId = next.id;
+    try {
+      final sources = await _repo.resolve(next.id);
+      if (_standbyId != next.id || sources.isLive) return;
+      final url = _preferredUrl(sources);
+      final standby = BetterPlayerController(_configuration(autoPlay: false));
+      _standby = standby;
+      await standby
+          .setupDataSource(_dataSource(
+            next,
+            url,
+            isHls: sources.isHls,
+            isDash: sources.isDash,
+            sourcesFor: sources,
+            notify: false,
+          ))
+          .timeout(const Duration(seconds: 12));
+      if (!identical(_standby, standby)) {
+        standby.dispose(forceDispose: true);
+        return;
+      }
+      await standby.setVolume(0);
+      await standby.pause();
+      _applyPresentation(standby, next);
+      _standbyReady = true;
+      debugPrint('AI BIT start: ${next.id} standby ready');
+    } catch (e) {
+      debugPrint('AI BIT: standby Short not prepared - $e');
+      if (_standbyId == next.id) _disposeStandby();
+    }
+  }
+
+  void _disposeStandby() {
+    final standby = _standby;
+    _standby = null;
+    _standbyId = null;
+    _standbyReady = false;
+    if (standby == null) return;
+    try {
+      unawaited(standby.pause());
+      standby.dispose(forceDispose: true);
+    } catch (e) {
+      debugPrint('AI BIT: standby Short not disposed - $e');
+    }
+  }
+
   /// Pre-buffers the opening bytes of upcoming Shorts, Android only.
   ///
   /// Only for a progressive stream: a generated DASH manifest is a `file://`
@@ -1222,7 +1324,11 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     String url, {
     required bool isHls,
     bool isDash = false,
+    PlaybackSources? sourcesFor,
+    bool notify = true,
   }) {
+    // The standby Short describes its own sources, not the playing video's.
+    final src = sourcesFor ?? _sources;
     return BetterPlayerDataSource(
       _isOffline
           ? BetterPlayerDataSourceType.file
@@ -1232,7 +1338,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       // live video, and declaring it live gives the player an item with no
       // duration to seek in.
       liveStream: !isAudioOnly &&
-          ((_sources?.isLive ?? false) || video.isLive),
+          ((src?.isLive ?? false) || video.isLive),
       // Tell the player it is HLS. The manifest URL has no .m3u8 extension, so
       // without the hint AVPlayer guesses from the path and gets it wrong.
       videoFormat: isHls
@@ -1246,19 +1352,19 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       // claiming 'm4a' would have told ExoPlayer to expect the wrong container.
       videoExtension: isHls || isDash
           ? null
-          : (url == _sources?.audioOnlyUrl ? 'm4a' : 'mp4'),
+          : (url == src?.audioOnlyUrl ? 'm4a' : 'mp4'),
       // Let better_player read the ladder's variants off the manifest, which is
       // what puts real quality and subtitle options in the overflow menu.
       useAsmsTracks: isHls,
       useAsmsSubtitles: isHls,
-      resolutions: (_sources?.qualities.isEmpty ?? true)
-          ? null
-          : _sources!.qualities,
+      resolutions: (src?.qualities.isEmpty ?? true) ? null : src!.qualities,
       // Turning the notification on is not cosmetic: better_player treats a
       // visible notification as "the host app manages playback", which is what
       // suppresses its built-in pause-on-background and pause-when-offscreen.
       notificationConfiguration: BetterPlayerNotificationConfiguration(
-        showNotification: _config.backgroundPlayback,
+        // Never for the standby Short: two players with a notification
+        // each are two media sessions fighting over the lock screen.
+        showNotification: notify && _config.backgroundPlayback,
         title: video.title,
         author: video.author,
         imageUrl: video.thumbUrl,
@@ -1388,9 +1494,12 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     return sources.url;
   }
 
-  BetterPlayerConfiguration _configuration({Duration? startAt}) =>
+  BetterPlayerConfiguration _configuration({
+    Duration? startAt,
+    bool autoPlay = true,
+  }) =>
       BetterPlayerConfiguration(
-        autoPlay: true,
+        autoPlay: autoPlay,
         startAt: startAt,
         fit: BoxFit.contain,
         aspectRatio: 16 / 9,
@@ -2612,6 +2721,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
 
     _watchMillis = 0;
     _watchTickAt = null;
+    _disposeStandby();
     _player = null;
     _current = null;
     _shortsOwner = null;
@@ -3413,6 +3523,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     _player?.videoPlayerController?.removeListener(_onValueChanged);
     _player?.removeEventsListener(_onPlayerEvent);
     _player?.dispose(forceDispose: true);
+    _disposeStandby();
     _sponsorBlock.close();
     ticker.dispose();
     super.dispose();

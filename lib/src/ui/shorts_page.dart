@@ -412,8 +412,13 @@ class ShortsPageState extends State<ShortsPage> {
       _playback.play(video, shortsSurface: true, shortsOwner: this).then((_) {
         if (!mounted || _playback.current?.id != video.id) return;
         // After this one has started, so pre-buffering never competes with it.
+        // The next one waits in a second player, paused on its first frame;
+        // the one after has its opening bytes cached.
+        if (_index + 1 < _shorts.length) {
+          unawaited(_playback.prepareShortStandby(_shorts[_index + 1]));
+        }
         final ahead = [
-          for (var n = _index + 1; n <= _index + 2 && n < _shorts.length; n++)
+          for (var n = _index + 2; n <= _index + 2 && n < _shorts.length; n++)
             _shorts[n],
         ];
         unawaited(_playback.preCacheShorts(ahead));
