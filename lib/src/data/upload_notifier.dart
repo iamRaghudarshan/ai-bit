@@ -141,7 +141,7 @@ class UploadNotifier {
   static Future<void> _initPlugin({bool foreground = false}) async {
     if (_pluginReady) return;
     await _plugin.initialize(
-      settings: const InitializationSettings(
+      const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
@@ -290,10 +290,10 @@ class UploadNotifier {
     }
     final text = '${sub.title} uploaded: ${e.title}';
     await _plugin.show(
-      id: e.videoId.hashCode & 0x7fffffff,
-      title: sub.title,
-      body: text,
-      notificationDetails: NotificationDetails(
+      e.videoId.hashCode & 0x7fffffff,
+      sub.title,
+      text,
+      NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           'New uploads',
