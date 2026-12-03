@@ -3,9 +3,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/hashtags.dart';
 import '../../data/comments_client.dart';
 import '../../data/yt_repository.dart';
 import '../../player/playback_controller.dart';
+import '../search_page.dart';
 import 'library_widgets.dart';
 
 /// Collapsed comments card shown under the video, matching the real app: a
@@ -590,17 +592,44 @@ class _CommentRowState extends State<_CommentRow> {
     _recognizers.clear();
   }
 
+  /// Plain text with each #hashtag a link to a search for it, as YouTube's
+  /// comments have.
+  List<InlineSpan> _withTags(String text) => [
+    for (final run in splitHashtags(text))
+      if (!run.isTag)
+        TextSpan(text: run.text)
+      else
+        TextSpan(
+          text: run.text,
+          style: const TextStyle(color: _link),
+          recognizer: (TapGestureRecognizer()..onTap = () => _openTag(run.tag!))
+              .also(_recognizers.add),
+        ),
+  ];
+
+  void _openTag(String tag) {
+    final root = Navigator.of(context, rootNavigator: true);
+    // Opened from the comments sheet, which covers everything: close it so
+    // the search is seen.
+    if (ModalRoute.of(context) is ModalBottomSheetRoute) {
+      Navigator.of(context).pop();
+    }
+    SearchPage.open(root.context, initialQuery: '#$tag');
+  }
+
   /// The text with each timestamp a link, when a seek target exists.
   TextSpan _textSpan(TextStyle style) {
     _clearRecognizers();
     final onSeek = widget.onSeek;
-    if (onSeek == null || compact) return TextSpan(text: comment.text, style: style);
+    if (onSeek == null || compact) {
+      return TextSpan(style: style, children: _withTags(comment.text));
+    }
     return TextSpan(
       style: style,
       children: [
         for (final span in splitCommentTimestamps(comment.text))
           if (span.seekTo == null)
-            TextSpan(text: span.text)
+            ..._withTags(span.text)
           else
             TextSpan(
               text: span.text,

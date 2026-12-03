@@ -5,6 +5,7 @@ import 'package:ai_bit/src/core/captions.dart';
 import 'package:ai_bit/src/core/chapters.dart';
 import 'package:better_player_plus/better_player_plus.dart' show BetterPlayerAsmsAudioTrack;
 import 'package:ai_bit/src/core/format.dart';
+import 'package:ai_bit/src/core/hashtags.dart';
 import 'package:ai_bit/src/core/incoming_links.dart';
 import 'package:ai_bit/src/data/attestation/web_formats.dart';
 import 'package:ai_bit/src/data/app_lock_service.dart';
@@ -44,6 +45,20 @@ import 'package:ai_bit/src/core/seek_session.dart';
 import 'package:ai_bit/src/core/storyboard.dart';
 
 void main() {
+  group('hashtags', () {
+    test('finds tags in any script and keeps the text around them', () {
+      final runs = splitHashtags('Live now #music #मराठी_गाणी, enjoy');
+      expect(runs.map((r) => r.text).join(), 'Live now #music #मराठी_गाणी, enjoy');
+      expect([for (final r in runs) if (r.isTag) r.tag], ['music', 'मराठी_गाणी']);
+    });
+    test('ignores entities, URL fragments, numbers and mid-word #', () {
+      expect(hashtagsIn('it&#39;s https://x.com/a#frag C# #1 #shorts'), ['shorts']);
+    });
+    test('distinct, case-insensitively, in order', () {
+      expect(hashtagsIn('#Cricket #ipl #cricket'), ['Cricket', 'ipl']);
+    });
+  });
+
   group('player gestures (watch page parity)', () {
     final t0 = DateTime(2026, 11, 27, 12);
     const pos = Duration(seconds: 100);

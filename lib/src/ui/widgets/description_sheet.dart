@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/chapters.dart';
 import '../../core/format.dart';
+import 'hashtag_text.dart';
 
 /// Full description in a sheet, with any chapters listed as tappable rows.
 ///
@@ -111,8 +112,10 @@ Future<void> showDescriptionSheet(
                   const Divider(height: 28),
                 ],
                 if (chapters.isEmpty) const SizedBox(height: 14),
-                SelectableText(
+                HashtagText(
                   body,
+                  selectable: true,
+                  beforeOpen: () => Navigator.pop(sheetContext),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(height: 1.5),

@@ -22,6 +22,7 @@ import '../data/yt_repository.dart';
 import '../player/playback_controller.dart';
 import 'channel_page.dart';
 import 'widgets/comments_sheet.dart';
+import 'widgets/hashtag_text.dart';
 import 'widgets/offline_view.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
@@ -1720,7 +1721,12 @@ class _ExpandableTitleState extends State<_ExpandableTitle> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(widget.title, style: style),
+                  HashtagText(
+                    widget.title,
+                    style: style,
+                    tagColor: Colors.white,
+                    tagStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   if (widget.views != null) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -1740,16 +1746,24 @@ class _ExpandableTitleState extends State<_ExpandableTitle> {
                   final overflows = painter.didExceedMaxLines;
                   painter.dispose();
                   if (!overflows) {
-                    return Text(widget.title, maxLines: 1, style: style);
+                    return HashtagText(
+                      widget.title,
+                      maxLines: 1,
+                      style: style,
+                      tagColor: Colors.white,
+                      tagStyle: const TextStyle(fontWeight: FontWeight.w700),
+                    );
                   }
                   return Row(
                     children: [
                       Expanded(
-                        child: Text(
+                        child: HashtagText(
                           widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: style,
+                          tagColor: Colors.white,
+                          tagStyle: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
                       Text(
