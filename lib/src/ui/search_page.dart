@@ -16,6 +16,7 @@ import 'watch_page.dart';
 import 'widgets/responsive_feed.dart';
 import 'widgets/offline_view.dart';
 import 'widgets/sheets.dart';
+import 'widgets/voice_search.dart';
 import 'widgets/video_tile.dart';
 
 /// Search, laid out and behaving like YouTube's Android app.
@@ -166,6 +167,14 @@ class SearchPageState extends State<SearchPage>
   }
 
   /// From the box's search key: a pasted link opens; anything else searches.
+  Future<void> _voiceSearch() async {
+    _focus.unfocus();
+    final words = await showVoiceSearch(context);
+    if (!mounted || words == null || words.trim().isEmpty) return;
+    _controller.text = words;
+    await _submit(words);
+  }
+
   Future<void> _submit(String raw) async {
     final query = raw.trim();
     if (query.isEmpty) return;
@@ -725,6 +734,16 @@ class SearchPageState extends State<SearchPage>
       // then attach the one FocusNode to two text fields.
       title: _editing ? _searchField(context) : _queryPill(context),
       actions: [
+        // YouTube's microphone, a filled circle beside the box.
+        if (!YtRepository.isPreview)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: IconButton.filledTonal(
+              icon: const Icon(Icons.mic),
+              tooltip: 'Search with your voice',
+              onPressed: _voiceSearch,
+            ),
+          ),
         if (!_editing && hasResults)
           PopupMenuButton<String>(
             tooltip: 'More',

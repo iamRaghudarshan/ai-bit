@@ -232,6 +232,8 @@ jobs:
           # crashes the app on a Face ID device the instant the prompt is
           # raised, so this one fails twice over.
           need local_auth NSFaceIDUsageDescription
+          # Voice search: the microphone, and Apple's speech recognizer.
+          need speech_to_text NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription
           exit $fail
 
       - name: Build the signed app

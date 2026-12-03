@@ -77,7 +77,10 @@
 	<key>NSCameraUsageDescription</key>
 	<string>AI BIT does not use the camera. This declaration is required because the media library that joins downloaded video and audio links Apple's capture APIs.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>AI BIT does not record audio. This declaration is required because the media library that joins downloaded video and audio links Apple's capture APIs.</string>
+	<string>AI BIT listens only while you use voice search, to hear what to search for. Nothing is recorded or kept.</string>
+	<!-- Voice search (speech_to_text) uses Apple's speech recognizer. -->
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>AI BIT turns what you say into a search when you tap the microphone.</string>
 	<!-- Third time the same rule applies, and this one is declared BEFORE a
 	     rejection rather than after. The app lock offers fingerprint / Face ID
 	     unlock, so local_auth links LocalAuthentication - and any binary that
