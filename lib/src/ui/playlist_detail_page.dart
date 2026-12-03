@@ -77,9 +77,15 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   /// Through the same queue path as every other list, so the playlist is
   /// followed in order rather than replaced by suggestions.
-  void _play(List<VideoBrief> items, {int at = 0}) async {
+  void _play(List<VideoBrief> items, {int at = 0, bool shuffle = false}) async {
     if (items.isEmpty) return;
-    await WatchPage.openQueue(context, items, startAt: at);
+    await WatchPage.openQueue(
+      context,
+      items,
+      startAt: at,
+      playlistTitle: _name,
+      shuffle: shuffle,
+    );
     _reload();
   }
 
@@ -240,7 +246,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         ),
       ],
       onPlayAll: ordered.isEmpty ? null : () => _play(ordered),
-      onShuffle: ordered.isEmpty ? null : () => _play(ordered.toList()..shuffle()),
+      onShuffle: ordered.isEmpty ? null : () => _play(ordered, shuffle: true),
     );
 
     return Scaffold(

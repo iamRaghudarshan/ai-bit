@@ -264,10 +264,21 @@ class _PlaylistPageState extends State<PlaylistPage> {
       ],
       onPlayAll: _videos.isEmpty
           ? null
-          : () => WatchPage.openQueue(context, _videos),
+          : () => WatchPage.openQueue(
+              context,
+              _videos,
+              playlistTitle: _header.title,
+              playlistOwner: _header.author,
+            ),
       onShuffle: _videos.isEmpty
           ? null
-          : () => WatchPage.openQueue(context, _videos.toList()..shuffle()),
+          : () => WatchPage.openQueue(
+              context,
+              _videos,
+              playlistTitle: _header.title,
+              playlistOwner: _header.author,
+              shuffle: true,
+            ),
     );
 
     return Scaffold(
@@ -315,7 +326,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 final video = _videos[i];
                 return VideoRow(
                   video: video,
-                  onTap: () => WatchPage.openQueue(context, _videos, startAt: i),
+                  onTap: () => WatchPage.openQueue(
+                    context,
+                    _videos,
+                    startAt: i,
+                    playlistTitle: _header.title,
+                    playlistOwner: _header.author,
+                  ),
                   onMenu: () => showVideoMenu(context, video),
                 );
               },

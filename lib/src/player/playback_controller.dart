@@ -563,7 +563,18 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     bool rebuild = false,
     bool shortsSurface = false,
     Object? shortsOwner,
+    PlaylistContext? playlist,
+    bool shuffled = false,
   }) async {
+    // The playlist panel follows the video: a new list replaces it, and a
+    // video from outside the list (a suggestion, a search) leaves it.
+    if (playlist != null) {
+      _playlist = playlist;
+    } else if (!rebuild &&
+        _playlist != null &&
+        !_playlist!.items.any((v) => v.id == video.id)) {
+      _playlist = null;
+    }
     var surfaceChanged = false;
     if (!rebuild) {
       final shorts = shortsSurface && video.isShort;
@@ -604,6 +615,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         recordHistory: recordHistory,
         rebuild: rebuild,
         surfaceChanged: surfaceChanged,
+        shuffled: shuffled,
       );
     } finally {
       if (identical(_pendingLoad, completer.future)) _pendingLoad = null;
@@ -627,6 +639,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     bool recordHistory = true,
     bool rebuild = false,
     bool surfaceChanged = false,
+    bool shuffled = false,
   }) async {
     final token = ++_playToken;
     if (!rebuild &&
@@ -697,8 +710,11 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     // given; no list means the queue will be YouTube's suggestions for this
     // video, filled in by _fillQueueIfEmpty.
     if (!rebuild) _queueIsSuggested = upNext.isEmpty;
-    // A new queue has no original order to restore.
-    _unshuffledQueue = null;
+    // A new queue has no original order to restore - unless it arrived
+    // shuffled from a playlist, whose saved order is the way back.
+    _unshuffledQueue = shuffled && _playlist != null
+        ? [for (final v in _playlist!.items) if (v.id != video.id) v]
+        : null;
     _loading = true;
     _error = null;
     _position = Duration.zero;
@@ -1974,6 +1990,38 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   bool _queueIsSuggested = true;
   bool get queueIsSuggested => _queueIsSuggested;
 
+  /// The playlist being played through, for the watch page's playlist
+  /// panel; null when the video was not opened from one.
+  PlaylistContext? _playlist;
+  PlaylistContext? get playlist => _playlist;
+
+  /// The panel's list in play order: the playlist as saved, or - shuffled -
+  /// what has played, the current video and the shuffled rest.
+  List<VideoBrief> get playlistOrder {
+    final list = _playlist;
+    if (list == null) return const [];
+    if (!isQueueShuffled) return list.items;
+    final current = _current;
+    return [
+      for (final v in _sessionPlayed)
+        if (v.id != current?.id && list.items.any((p) => p.id == v.id)) v,
+      ?current,
+      ..._queue,
+    ];
+  }
+
+  /// YouTube's playlist loop button: off, then loop the playlist, then loop
+  /// this video, then off.
+  void cyclePlaylistLoop() {
+    _config.repeatMode = switch (_config.repeatMode) {
+      PlaybackRepeat.off => PlaybackRepeat.all,
+      PlaybackRepeat.all => PlaybackRepeat.one,
+      PlaybackRepeat.one => PlaybackRepeat.off,
+    };
+    _player?.setLooping(_config.repeatMode == PlaybackRepeat.one);
+    notifyListeners();
+  }
+
   /// Queues [video] to play right after the current one — YouTube's "Play
   /// next". It used to start the video at once, which is "play now".
   void playAfterCurrent(VideoBrief video) {
@@ -2198,7 +2246,16 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         await seek(Duration.zero);
         await _player?.play();
       case PlaybackRepeat.all:
-        if (_queue.isNotEmpty) {
+        final list = _playlist;
+        if (list != null && list.items.length > 1) {
+          // A looped playlist plays through and then from its first video,
+          // as YouTube's loop does, wherever in the list playback began.
+          if (_queue.isNotEmpty) {
+            await playNext();
+          } else {
+            await play(list.items.first, upNext: list.items.skip(1).toList());
+          }
+        } else if (_queue.isNotEmpty) {
           // Send the finished video to the back so the queue keeps cycling.
           final finished = _current;
           await playNext();
@@ -3350,4 +3407,13 @@ class _PlayerError extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A playlist being played through: its name and owner for the panel's
+/// heading, and its videos in saved order.
+class PlaylistContext {
+  const PlaylistContext({required this.title, this.owner, required this.items});
+  final String title;
+  final String? owner;
+  final List<VideoBrief> items;
 }

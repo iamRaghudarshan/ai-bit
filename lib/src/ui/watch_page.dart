@@ -22,6 +22,7 @@ import 'channel_page.dart';
 import 'player_sheet_controller.dart';
 import 'widgets/comments_sheet.dart';
 import 'widgets/description_sheet.dart';
+import 'widgets/playlist_panel.dart';
 import 'widgets/sheets.dart';
 import 'widgets/video_tile.dart';
 
@@ -69,8 +70,22 @@ class WatchPage extends StatefulWidget {
     BuildContext context,
     List<VideoBrief> videos, {
     int startAt = 0,
+    String? playlistTitle,
+    String? playlistOwner,
+    bool shuffle = false,
   }) {
     if (videos.isEmpty) return Future.value();
+    final playlist = playlistTitle == null
+        ? null
+        : PlaylistContext(
+            title: playlistTitle,
+            owner: playlistOwner,
+            items: List.unmodifiable(videos),
+          );
+    if (shuffle) {
+      videos = videos.toList()..shuffle();
+      startAt = 0;
+    }
     final index = startAt.clamp(0, videos.length - 1);
     final playback = context.read<PlaybackController>();
     final before = playback.current?.id;
@@ -80,7 +95,12 @@ class WatchPage extends StatefulWidget {
     // for the reason given in [open].
     final presented = _present(videos[index], currentBefore: before);
     unawaited(
-      playback.play(videos[index], upNext: videos.skip(index + 1).toList()),
+      playback.play(
+        videos[index],
+        upNext: videos.skip(index + 1).toList(),
+        playlist: playlist,
+        shuffled: shuffle,
+      ),
     );
     return presented;
   }
@@ -396,6 +416,7 @@ class _WatchPageState extends State<WatchPage> with WidgetsBindingObserver {
         ),
         _PillRow(video: _video, likeCount: _details?.engagement.likeCount),
         const SizedBox(height: 8),
+        const PlaylistPanel(),
         if (!YtRepository.isPreview) CommentsPreview(videoId: _video.id),
         const Divider(height: 24),
         if (_loadingDetails && _related.isEmpty)
