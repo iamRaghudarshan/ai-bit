@@ -798,6 +798,16 @@ live before it was built:
   opens the video through `_openIncomingLink`. Nothing is announced for a
   channel seen the first time. Needs core-library desugaring
   (`build.gradle.kts`).
+- **Tested on AIBitPhone, 3 December 2026** (local build): offline page,
+  bar and auto-reload; Shorts promoted from standby (first frame 322 ms
+  after the swipe settled, one player started and one idle); ambient glow;
+  bell sheet and permission prompt; voice sheet (Listening… / Didn't hear
+  that — the emulator has no speech); live chat box and Top chat; HLS
+  sound-only on Rick Astley (0.58 MB in a screen-off minute, picture back
+  on unlock); Posts tab; playlist box with Loop and Shuffle; hashtag → search.
+  **Not seen:** a new-upload notification actually posted (the job is
+  registered; WorkManager refuses a forced early run of periodic work, and
+  it needs a real upload) and real speech recognised.
 - **Shorts standby player**: the next Short is loaded paused in a second
   `BetterPlayerController` (no notification, volume 0) and promoted on the
   swipe (`prepareShortStandby`, the promotion branch in `_attach`). The
