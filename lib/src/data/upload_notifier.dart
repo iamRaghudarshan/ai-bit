@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -133,7 +134,9 @@ class UploadNotifier {
     final map = await _map(_kLevels);
     map[channelId] = level.name;
     await _save(_kLevels, map);
-    if (level != BellLevel.none) await requestPermission();
+    // Asked for behind the change, not before it: the pill shows the new
+    // bell at once, as YouTube's does, while the system prompt is up.
+    if (level != BellLevel.none) unawaited(requestPermission());
   }
 
   // ------------------------------------------------------------ plumbing

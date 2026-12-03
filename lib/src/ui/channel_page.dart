@@ -853,9 +853,9 @@ class _SubscribePillState extends State<SubscribePill> {
     final choice = await showBellSheet(context, _bell);
     if (choice == null || !mounted) return;
     if (choice is BellSet) {
+      setState(() => _bell = choice.level);
       await UploadNotifier.setLevel(widget.channel.id, choice.level);
       if (!mounted) return;
-      setState(() => _bell = choice.level);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(switch (choice.level) {
           BellLevel.all => "You'll get all notifications",
