@@ -805,9 +805,11 @@ live before it was built:
   that — the emulator has no speech); live chat box and Top chat; HLS
   sound-only on Rick Astley (0.58 MB in a screen-off minute, picture back
   on unlock); Posts tab; playlist box with Loop and Shuffle; hashtag → search.
-  **Not seen:** a new-upload notification actually posted (the job is
-  registered; WorkManager refuses a forced early run of periodic work, and
-  it needs a real upload) and real speech recognised.
+  New-upload notification **posted and tapped** (opens the video) by the
+  real background task, via a local build with
+  `--dart-define=AIBIT_BELL_TEST=true`, which rewinds the cursors two days
+  and queues a one-off run (WorkManager will not force periodic work
+  early). **Not seen:** real speech recognised; anything on iOS.
 - **Shorts standby player**: the next Short is loaded paused in a second
   `BetterPlayerController` (no notification, volume 0) and promoted on the
   swipe (`prepareShortStandby`, the promotion branch in `_attach`). The
