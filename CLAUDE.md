@@ -755,11 +755,60 @@ through `onNewIntent`. `onCreate` also ignores the launch intent when it is
 being replayed from Recents or after process death, or the shared video would
 reopen over whatever the user was doing.
 
+**The YouTube-parity wave of 3 December 2026** (after 2.34.4), each probed
+live before it was built:
+
+- **Offline** (`widgets/offline_view.dart`): "You're offline / Check your
+  connection", Retry and Go to downloads on an empty Home, Shorts,
+  Subscriptions or search; a dark "No connection" strip above the bar that
+  turns green "Back online"; empty pages reload on reconnect
+  (`ReloadOnReconnect`). Driven by `NetworkService.isOnline`.
+- **Hashtags** (`core/hashtags.dart`, `widgets/hashtag_text.dart`): blue and
+  tappable in descriptions, comments and Shorts captions; open a search.
+- **Playlist box on the watch page** (`widgets/playlist_panel.dart`): Next,
+  "Playlist · 3/20", the list, Loop (playlist → video → off) and Shuffle.
+  `WatchPage.openQueue(playlistTitle:)` carries a `PlaylistContext`; a video
+  outside the list drops it. A looped playlist restarts at its first video.
+- **Ambient mode** (dark theme, on by default, More sheet): a blurred copy
+  of the *thumbnail* behind the player — the native texture's frames cannot
+  be read, so not the live frames YouTube samples.
+- **Screen-off sound only on YouTube's HLS ladder**: its master has
+  separate `TYPE=AUDIO` playlists (48 kb/s HE-AAC, 128 kb/s) that serve to
+  the end (`tool/check_hls_audio.dart`); `hlsSoundOnlyUri` picks the
+  cheapest. Generated DASH/HLS still drops to its lowest rung.
+- **Channel Posts tab** (`widgets/channel_posts.dart`): the browse endpoint
+  answers anonymously (`tool/check_channel_posts.dart`); shown only when the
+  header lists `posts`. About was already a sheet off the header — which is
+  where YouTube's phone app has it — so an earlier "About returns nothing"
+  line here was stale.
+- **Live chat, read-only** (`data/live_chat_client.dart`,
+  `widgets/live_chat.dart`): `next` → `liveChatRenderer` continuation →
+  `live_chat/get_live_chat`, polled at YouTube's `timeoutMs`. Replaces the
+  comments teaser on a live stream. `tool/check_live_chat.dart <liveId>`
+  (find a live id from `youtube.com/@channel/live`'s canonical link).
+- **Voice search** (`widgets/voice_search.dart`, `speech_to_text`): mic
+  beside the search box. RECORD_AUDIO + the RecognitionService query on
+  Android; NSMicrophone/NSSpeechRecognition purpose strings, checked by the
+  release workflow.
+- **New-upload notifications** (`data/upload_notifier.dart`): the bell on
+  the Subscribed pill (All / Personalized default / None). WorkManager
+  (Android) / BGTaskScheduler (iOS, `ai.bit.newUploads`, registered in
+  `AppDelegate`) every 2 h reads each channel's public Atom feed
+  (`feeds/videos.xml`, ~3.5 KB gzipped) and posts with the thumbnail; a tap
+  opens the video through `_openIncomingLink`. Nothing is announced for a
+  channel seen the first time. Needs core-library desugaring
+  (`build.gradle.kts`).
+- **Shorts standby player**: the next Short is loaded paused in a second
+  `BetterPlayerController` (no notification, volume 0) and promoted on the
+  swipe (`prepareShortStandby`, the promotion branch in `_attach`). The
+  one-player rule still holds for long-form; never give the standby a
+  notification.
+
 Deliberately absent, with reasons: Google Sign-In (declined; would put a real
 account behind a ToS-violating client - see Takeout above for how playlists
 arrive instead), the Google Cast SDK (needs a registered
-receiver id — DLNA replaced it, above), live chat, channel About (YouTube
-returns no parseable data for it), and pasting non-YouTube links — Instagram
+receiver id — DLNA replaced it, above), sending live chat (needs an
+account), and pasting non-YouTube links — Instagram
 and the rest serve a login wall to anonymous clients, so there is nothing to
 extract.
 
