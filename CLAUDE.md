@@ -80,7 +80,11 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.35.2, build 179; iOS 2.35.2, build 178.**
+**Latest Android build is 2.35.3, build 181; iOS 2.35.3, build 180.**
+Published (`6013f360…abee`, served copy hashed, `min_supported_build` 181).
+2.35.3 is the `installedBuild()` fix — the first build that can be prompted
+or forced; not checked on the emulator (it hung, adb daemon failing).
+Previously 2.35.2, build 179; iOS 2.35.2, build 178.
 Published to `safenesthub.in` (`3c19e596…1ea6`, served copy hashed; CI APK
 installed over 2.35.1 on AIBitPhone, history kept, drag to mini player
 works). 2.35.2 is drag smoothness (nav bar and player on their own layers,
