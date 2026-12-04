@@ -80,9 +80,12 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.35.1, build 177; iOS 2.35.1, build 176.**
-Published to `safenesthub.in` (`614dac9e…79d3`, served copy hashed; CI APK
-checked on AIBitPhone over existing data). 2.35.0 (Android 175, iOS 174)
+**Latest Android build is 2.35.2, build 179; iOS 2.35.2, build 178.**
+Published to `safenesthub.in` (`3c19e596…1ea6`, served copy hashed; CI APK
+installed over 2.35.1 on AIBitPhone, history kept, drag to mini player
+works). 2.35.2 is drag smoothness (nav bar and player on their own layers,
+glow pre-blurred; see `check_sheet_drag.dart`) — measured on the emulator,
+not yet felt on a phone. 2.35.1 was Android 177, iOS 176. 2.35.0 (Android 175, iOS 174)
 is the YouTube-parity wave below; 2.35.1 makes the ambient glow scroll away
 with the page and fade into it (it hung over the list with a hard edge).
 Still open from that gap list, deferred by the user: tappable timestamps
