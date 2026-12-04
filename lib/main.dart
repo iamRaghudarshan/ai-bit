@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:provider/provider.dart';
@@ -39,6 +40,7 @@ final _navigatorKey = appNavigatorKey;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _logFrameTimesIfAsked();
   // The single largest difference in perceived smoothness against YouTube on
   // the phones this app is used on: a 90/120Hz panel runs a Flutter app at
   // 60Hz unless the app asks for more, and OEM skins (Xiaomi above all) never
@@ -104,6 +106,36 @@ Future<void> main() async {
 /// link names both and the list is the more specific intent. Text that is
 /// neither is logged and dropped — the SEND filter accepts any plain text,
 /// so a note shared by mistake must not do anything surprising.
+/// Local test builds only (`--dart-define=AIBIT_FRAME_LOG=true`): one logcat
+/// line per busy second with the UI-thread (build/layout) and raster-thread
+/// cost of its frames, so a stutter can be pinned on one or the other.
+/// Compiled out of every CI build.
+void _logFrameTimesIfAsked() {
+  if (!const bool.fromEnvironment('AIBIT_FRAME_LOG')) return;
+  final build = <int>[];
+  final raster = <int>[];
+  SchedulerBinding.instance.addTimingsCallback((timings) {
+    for (final t in timings) {
+      build.add(t.buildDuration.inMicroseconds);
+      raster.add(t.rasterDuration.inMicroseconds);
+    }
+  });
+  Timer.periodic(const Duration(seconds: 1), (_) {
+    if (build.isEmpty) return;
+    String stat(List<int> v) {
+      v.sort();
+      final mean = v.reduce((a, b) => a + b) / v.length / 1000;
+      return 'mean ${mean.toStringAsFixed(1)} p90 '
+          '${(v[(v.length * 0.9).floor().clamp(0, v.length - 1)] / 1000).toStringAsFixed(1)} '
+          'max ${(v.last / 1000).toStringAsFixed(1)}';
+    }
+    debugPrint('AI BIT frames: n=${build.length} '
+        'build[${stat(build)}] raster[${stat(raster)}]');
+    build.clear();
+    raster.clear();
+  });
+}
+
 Future<void> _openIncomingLink(String text) async {
   final context = _navigatorKey.currentContext;
   if (context == null) return;

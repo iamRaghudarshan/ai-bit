@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui show ImageFilter;
 import 'dart:ui' show lerpDouble;
 
 import 'package:better_player_plus/better_player_plus.dart';
@@ -448,7 +447,9 @@ class _PlayerSheetState extends State<PlayerSheet>
             ),
             // Ambient mode: the video's colours glowing out above and below
             // the picture, fading in once the page is open.
-            if (ambient && t > 0.5)
+            // Kept mounted for the whole drag (opacity 0 paints nothing), so
+            // crossing halfway does not build the image mid-gesture.
+            if (ambient)
               Positioned(
                 left: 0,
                 top: panelTop,
@@ -507,7 +508,10 @@ class _PlayerSheetState extends State<PlayerSheet>
                   child: ClipRect(
                     clipBehavior: inset > 0 ? Clip.hardEdge : Clip.none,
                     clipper: _SideInsetClipper(inset),
-                    child: _video,
+                    // Its own layer: a drag only moves and scales it, so the
+                    // surface and the whole controls overlay are not
+                    // repainted on every frame of the drag.
+                    child: RepaintBoundary(child: _video),
                   ),
                 ),
               ),
@@ -517,7 +521,10 @@ class _PlayerSheetState extends State<PlayerSheet>
               top: panelTop + shift.dy,
               width: width,
               height: PlayerSheet.miniHeight,
-              child: IgnorePointer(ignoring: t > 0.02, child: miniLayer),
+              child: IgnorePointer(
+                ignoring: t > 0.02,
+                child: RepaintBoundary(child: miniLayer),
+              ),
             ),
           ],
         );
@@ -818,27 +825,27 @@ class _AmbientGlow extends StatelessWidget {
     // Faded INTO the page colour rather than masked to transparent: a mask
     // left a hard line across the page where the blurred layer ended, and
     // the page colour at the bottom edge cannot show a seam.
+    //
+    // No blur filter: a blur layer is re-run on EVERY composited frame - each
+    // frame of a sheet drag and each video frame - and a sigma-60 blur over
+    // most of the screen was what made dragging the player down stutter. The
+    // thumbnail is instead decoded 32px wide and scaled up with smoothing,
+    // which is the same soft wash of the video's colours for the cost of
+    // drawing one small bitmap. Its strength is folded into the gradient, so
+    // no Opacity layer is needed either.
     final page = Theme.of(context).scaffoldBackgroundColor;
     return RepaintBoundary(
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Opacity(
-              opacity: 0.55,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(
-                  sigmaX: 60,
-                  sigmaY: 60,
-                  tileMode: TileMode.clamp,
-                ),
-                child: CachedNetworkImage(
-                  imageUrl: video.thumbUrl,
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 400),
-                  errorWidget: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
+            CachedNetworkImage(
+              imageUrl: video.thumbUrl,
+              memCacheWidth: 32,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              fadeInDuration: const Duration(milliseconds: 400),
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
             ),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -846,9 +853,9 @@ class _AmbientGlow extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    page.withValues(alpha: 0),
-                    page.withValues(alpha: 0),
-                    page.withValues(alpha: 0.7),
+                    page.withValues(alpha: 0.45),
+                    page.withValues(alpha: 0.45),
+                    page.withValues(alpha: 0.8),
                     page,
                   ],
                   stops: const [0, 0.5, 0.8, 1],

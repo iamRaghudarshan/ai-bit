@@ -435,7 +435,12 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
                 bottom: 0,
                 child: AnimatedBuilder(
                   animation: _sheet.animation,
-                  child: navColumn,
+                  // Its own layer, so sliding it out of the way moves a
+                  // finished picture. Without it the bar - four tabs of
+                  // icons, labels and ink - was repainted on every frame of
+                  // a player drag: 14.6 of the 22 ms a frame spent painting,
+                  // measured with tool/check_sheet_drag.dart.
+                  child: RepaintBoundary(child: navColumn),
                   builder: (context, child) => Transform.translate(
                     offset: Offset(
                       0,
@@ -446,10 +451,14 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
                 ),
               ),
               Positioned.fill(
-                child: PlayerSheet(
-                  controller: _sheet,
-                  bottomInset: navHeight,
-                  hidden: shortsShowing,
+                // The sheet repaints its own stack every frame it moves; the
+                // boundary keeps that from repainting the pages behind it.
+                child: RepaintBoundary(
+                  child: PlayerSheet(
+                    controller: _sheet,
+                    bottomInset: navHeight,
+                    hidden: shortsShowing,
+                  ),
                 ),
               ),
             ],

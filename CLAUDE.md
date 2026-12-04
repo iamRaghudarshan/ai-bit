@@ -476,7 +476,20 @@ D:/flutter/bin/dart.bat run tool/check_feed_recency.dart      # is the feed's ca
 D:/flutter/bin/dart.bat run tool/check_home_feed.dart         # the whole ranked feed, by age and by source
 D:/flutter/bin/dart.bat run tool/check_takeout.dart <playlists dir> # does the Takeout parser match a real export
 D:/flutter/bin/dart.bat run tool/takeout_to_backup.dart <takeout dir> # Takeout -> one importable backup file
+D:/flutter/bin/dart.bat run tool/check_sheet_drag.dart <ws-uri>   # what a player-drag frame spends its time on (profile build)
 ```
+
+**"Not smooth" is measured, not guessed.** Install a profile APK with a
+build number above the installed one (`flutter build apk --profile
+--build-number 10000`; `flutter run` takes no build number), read the VM
+service URL from logcat, `adb forward` its port, open a video, and run
+`check_sheet_drag.dart`: it prints one drag frame's paint and layout trees
+by render-object type. Frame totals alone (gfxinfo sees nothing — Flutter
+draws its own surface — and SurfaceFlinger only counts frames) said "slow"
+without saying what; the tree named the navigation bar. A local release
+build with `--dart-define=AIBIT_FRAME_LOG=true` logs UI vs raster time per
+second. The emulator's raster numbers are its software renderer, not the
+app; compare UI-thread time only.
 
 If `check_streams.dart` fails, the fix is usually
 `flutter pub upgrade youtube_explode_dart`, not a code change.
