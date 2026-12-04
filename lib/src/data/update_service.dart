@@ -3,6 +3,20 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
+/// The CI build number of the running app, from `PackageInfo.buildNumber`.
+///
+/// On Android that is the APK's versionCode, and `--split-per-abi` makes it
+/// `abi * 1000 + build` (arm64 = 2, armeabi-v7a = 1, x86_64 = 4), so build
+/// 179 on a phone reads "2179". Compared raw against the manifest's build,
+/// every CI install looked newer than every release: no update prompt, no
+/// forced screen, and "Check for updates" always said up to date — from
+/// 2.33.3 until this fix. iOS reports the build itself. Breaks if the run
+/// number reaches 1000, as Flutter's own encoding then collides too.
+int installedBuild(String buildNumber) {
+  final n = int.tryParse(buildNumber) ?? 0;
+  return n >= 1000 ? n % 1000 : n;
+}
+
 /// The latest build advertised by the update server.
 class UpdateInfo {
   const UpdateInfo({
@@ -80,7 +94,7 @@ class UpdateService {
 
   Future<UpdateResult> check() async {
     final info = await PackageInfo.fromPlatform();
-    final currentBuild = int.tryParse(info.buildNumber) ?? 0;
+    final currentBuild = installedBuild(info.buildNumber);
 
     try {
       final resp = await _http

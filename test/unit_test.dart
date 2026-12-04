@@ -423,6 +423,16 @@ void main() {
     test('no minimum never forces', () {
       expect(at(10).updateRequired, isFalse);
     });
+    test('a split-per-abi versionCode reads as the CI build', () {
+      // arm64 phone, x86_64 emulator, 32-bit phone, iOS, a local build.
+      expect(installedBuild('2179'), 179);
+      expect(installedBuild('4179'), 179);
+      expect(installedBuild('1179'), 179);
+      expect(installedBuild('178'), 178);
+      expect(installedBuild('garbage'), 0);
+      expect(at(installedBuild('2177'), latest: 179, minimum: 179)
+          .updateRequired, isTrue);
+    });
     test('a minimum above the latest build cannot lock anyone out', () {
       // Nothing newer to install, so nothing to demand.
       expect(at(160, latest: 160, minimum: 999).updateRequired, isFalse);

@@ -442,9 +442,17 @@ and the new `/ai-bit-<new>.apk`.
 newer build shows a dialog once per build (Later is remembered), and a running
 build **below `min_supported_build`** gets a full screen with no way past it
 except Download (plus a "Back up my library first" button, since that screen
-blocks Settings). To force everyone off a bad build, set `min_supported_build`
-to the new build's number when publishing. A minimum above the manifest's own
-`build` forces nothing, by design. **Installs older than 2.33.3 have none of
+blocks Settings). **The user wants every Android release forced (4 December
+2026): set `min_supported_build` to the new build's number on EVERY publish.**
+A minimum above the manifest's own `build` forces nothing, by design.
+**None of this worked on any CI build up to 179:** with `--split-per-abi` the
+versionCode is `abi * 1000 + build` (arm64 phone 2179, x86_64 emulator 4179),
+and the app compared that raw number, so every install thought it was newer
+than every release — no prompt, no forced screen, "up to date" on the manual
+check. `installedBuild()` in `update_service.dart` takes `% 1000` (tested).
+Local tests never saw it because a non-split build's versionCode is the build
+itself. So only installs of the first build carrying the fix can be prompted
+or forced; everyone before it must be given that one APK by hand. **Installs older than 2.33.3 have none of
 this code** and can never be forced; they only learn of updates through the
 manual check. Test the screens locally with `--dart-define=AIBIT_UPDATE_URL=
 http://127.0.0.1:8765/m.json` plus `adb reverse tcp:8765 tcp:8765` and a

@@ -460,7 +460,7 @@ class SettingsPage extends StatelessWidget {
                 subtitle: Text(
                   info == null
                       ? '…'
-                      : 'v${info.version} (build ${info.buildNumber})',
+                      : 'v${info.version} (build ${installedBuild(info.buildNumber)})',
                 ),
               );
             },
