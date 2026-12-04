@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 
 import 'package:better_player_plus/better_player_plus.dart';
@@ -812,7 +813,7 @@ class _PlaybackError extends StatelessWidget {
 /// blurred far past recognition and faded out down the page. YouTube samples
 /// the playing frames; the native player draws into a texture this app
 /// cannot read, so the colours come from the video's thumbnail.
-class _AmbientGlow extends StatelessWidget {
+class _AmbientGlow extends StatefulWidget {
   const _AmbientGlow({required this.video});
 
   final VideoBrief video;
@@ -821,32 +822,103 @@ class _AmbientGlow extends StatelessWidget {
   static const reach = 220.0;
 
   @override
+  State<_AmbientGlow> createState() => _AmbientGlowState();
+}
+
+/// No live blur filter: a blur layer is re-run on EVERY composited frame -
+/// each frame of a sheet drag and each video frame - over most of the
+/// screen. The thumbnail is blurred ONCE, small, into a bitmap when it
+/// loads, and that bitmap is scaled up: a blurred image has nothing sharp
+/// left to show as blocks when stretched, so it reads as the same soft wash
+/// for the cost of drawing one small picture. (Scaling up an UNblurred tiny
+/// thumbnail was tried and showed streaks.)
+class _AmbientGlowState extends State<_AmbientGlow> {
+  static const _w = 64;
+  static const _h = 36;
+
+  ui.Image? _glow;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    // mqdefault is 16:9 with no letterbox bars; hqdefault's black bands
+    // would be blurred into dark stripes.
+    final provider = ResizeImage(
+      CachedNetworkImageProvider(
+        'https://i.ytimg.com/vi/${widget.video.id}/mqdefault.jpg',
+      ),
+      width: _w,
+      height: _h,
+    );
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener(
+      (info, _) => _blur(info.image.clone()).whenComplete(info.dispose),
+      onError: (_, _) {}, // no glow is the right fallback; nothing to say
+    );
+    stream.addListener(listener);
+    _stream = stream;
+    _listener = listener;
+  }
+
+  Future<void> _blur(ui.Image source) async {
+    try {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawImage(
+        source,
+        Offset.zero,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: 5,
+            sigmaY: 5,
+            tileMode: TileMode.clamp,
+          ),
+      );
+      final picture = recorder.endRecording();
+      final glow = await picture.toImage(_w, _h);
+      picture.dispose();
+      if (!mounted) {
+        glow.dispose();
+        return;
+      }
+      setState(() {
+        _glow?.dispose();
+        _glow = glow;
+      });
+    } finally {
+      source.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _glow?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     // Faded INTO the page colour rather than masked to transparent: a mask
     // left a hard line across the page where the blurred layer ended, and
-    // the page colour at the bottom edge cannot show a seam.
-    //
-    // No blur filter: a blur layer is re-run on EVERY composited frame - each
-    // frame of a sheet drag and each video frame - and a sigma-60 blur over
-    // most of the screen was what made dragging the player down stutter. The
-    // thumbnail is instead decoded 32px wide and scaled up with smoothing,
-    // which is the same soft wash of the video's colours for the cost of
-    // drawing one small bitmap. Its strength is folded into the gradient, so
-    // no Opacity layer is needed either.
+    // the page colour at the bottom edge cannot show a seam. Its strength is
+    // folded into the same gradient, so no Opacity layer is needed.
     final page = Theme.of(context).scaffoldBackgroundColor;
+    final glow = _glow;
     return RepaintBoundary(
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
-              imageUrl: video.thumbUrl,
-              memCacheWidth: 32,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              fadeInDuration: const Duration(milliseconds: 400),
-              errorWidget: (_, _, _) => const SizedBox.shrink(),
-            ),
+            if (glow != null)
+              RawImage(
+                image: glow,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+              ),
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
