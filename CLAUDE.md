@@ -80,7 +80,17 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.35.3, build 181; iOS 2.35.3, build 180.**
+**Latest Android build is 2.35.4, build 183; iOS 2.35.4, build 182.**
+Published (`be902678…8901`, served copy hashed, `min_supported_build`
+183). 2.35.4 is network recovery: time limits on every youtube_explode call
+and on resolve(), `resetConnections()` on route change / long background,
+and a watchdog that restarts a failed, stuck (30 s) or frozen (20 s)
+video by itself. **Built untested at the user's request** — the emulator
+could not boot (PC under 2 GB free RAM); the user is testing on the phone.
+The live manifest was once found reverted to 2.35.2 / min 0 by something
+other than this session; re-check it after publishing.
+
+Previously 2.35.3, build 181; iOS 2.35.3, build 180.
 Published (`6013f360…abee`, served copy hashed, `min_supported_build` 181).
 2.35.3 is the `installedBuild()` fix — the first build that can be prompted
 or forced; not checked on the emulator (it hung, adb daemon failing).
