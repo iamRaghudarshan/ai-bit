@@ -64,6 +64,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     // is disabled so background audio survives, which leaves the screen-off
     // transition ours to act on.
     WidgetsBinding.instance.addObserver(this);
+    _network?.addListener(_onNetworkChanged);
+    _startWatchdog();
   }
 
   final YtRepository _repo;
@@ -718,6 +720,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         ? [for (final v in _playlist!.items) if (v.id != video.id) v]
         : null;
     _loading = true;
+    _loadingSince = DateTime.now();
     _error = null;
     _position = Duration.zero;
     _duration = video.duration ?? Duration.zero;
@@ -1627,6 +1630,39 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     return duration - position >= const Duration(seconds: 30);
   }
 
+  /// How long a load may spin before the watchdog starts it again.
+  static const stuckLoadLimit = Duration(seconds: 30);
+
+  /// How long a playing video may sit buffering without moving before the
+  /// watchdog rebuilds it at the same position.
+  static const stallLimit = Duration(seconds: 20);
+
+  /// Tries per video before the watchdog leaves an error on screen; reset
+  /// whenever the network changes, since that is what usually mends it.
+  static const maxAutoRecoveries = 5;
+
+  /// Why the current video needs starting again by itself, or null. Pure.
+  ///
+  /// Reported as "if it stops or gets stuck it should work again by itself,
+  /// and when the internet comes back it should carry on". Never offline
+  /// (there is nothing to fetch with), never for a downloaded file (a broken
+  /// file is not mended by asking again), and at most [maxAutoRecoveries]
+  /// times, so a genuinely broken video ends on its error instead of looping.
+  static String? recoveryNeeded({
+    required bool online,
+    required bool offlineFile,
+    required bool hasError,
+    required Duration? loadingFor,
+    required Duration? stalledFor,
+    required int attempts,
+  }) {
+    if (!online || offlineFile || attempts >= maxAutoRecoveries) return null;
+    if (hasError) return 'failed';
+    if (loadingFor != null && loadingFor >= stuckLoadLimit) return 'stuck loading';
+    if (stalledFor != null && stalledFor >= stallLimit) return 'stalled';
+    return null;
+  }
+
   /// True while a deliberate quality change is tearing the source down, so the
   /// events that come out of it are not mistaken for the video ending.
   bool _switchingQuality = false;
@@ -1907,6 +1943,104 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     }).catchError((Object e) {
       debugPrint('AI BIT: HD upgrade not applied — $e');
     }));
+  }
+
+  // ------------------------------------------------- automatic recovery
+
+  /// Looks at the current video every few seconds and starts it again, at
+  /// the same position, when it has failed, has been loading too long, or is
+  /// frozen on buffering — see [recoveryNeeded]. The one-shot
+  /// [_recoverFromFailure] only ever saw the native player's exceptions; a
+  /// load that failed while offline, or a player that simply stopped moving,
+  /// sat there until the user reopened the video or force closed the app.
+  Timer? _watchdog;
+  DateTime? _loadingSince;
+  DateTime _progressAt = DateTime.now();
+  Duration _progressPosition = Duration.zero;
+  String? _recoveryVideoId;
+  int _recoveryAttempts = 0;
+  DateTime? _lastRecoveryAt;
+  bool _autoRecovering = false;
+
+  /// Spacing between two automatic attempts on the same video.
+  static const _recoveryGap = Duration(seconds: 10);
+
+  void _startWatchdog() {
+    if (kIsWeb) return;
+    _watchdog ??= Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkHealth(),
+    );
+  }
+
+  /// The internet came back or changed route: a video that ran out of tries
+  /// gets fresh ones, a frozen player gets a fair chance to carry on by
+  /// itself before it is rebuilt, and the check runs at once rather than at
+  /// the next tick — after a moment, so the route can settle and
+  /// [YtRepository.resetConnections] can replace the dead connections.
+  void _onNetworkChanged() {
+    if (!(_network?.isOnline ?? true)) return;
+    _recoveryAttempts = 0;
+    _lastRecoveryAt = null;
+    _progressAt = DateTime.now();
+    Timer(const Duration(seconds: 2), _checkHealth);
+  }
+
+  void _checkHealth() {
+    final video = _current;
+    if (video == null || _autoRecovering) return;
+    if (_recoveryVideoId != video.id) {
+      _recoveryVideoId = video.id;
+      _recoveryAttempts = 0;
+      _lastRecoveryAt = null;
+    }
+    final now = DateTime.now();
+    final last = _lastRecoveryAt;
+    final value = _player?.videoPlayerController?.value;
+    // Meant to be playing, waiting for data, and not for a reason of ours.
+    final waiting = value != null &&
+        value.isPlaying &&
+        value.isBuffering &&
+        !_loading &&
+        !_endScreen &&
+        !_switchingQuality;
+    if (!waiting || value.position != _progressPosition) {
+      _progressAt = now;
+      _progressPosition = value?.position ?? Duration.zero;
+    }
+    final loadingSince = _loadingSince;
+    final why = recoveryNeeded(
+      online: _network?.isOnline ?? true,
+      offlineFile: _isOffline,
+      hasError: _error != null,
+      loadingFor:
+          _loading && loadingSince != null ? now.difference(loadingSince) : null,
+      stalledFor: waiting ? now.difference(_progressAt) : null,
+      attempts: _recoveryAttempts,
+    );
+    if (why == null) return;
+    if (last != null && now.difference(last) < _recoveryGap) return;
+    _recoveryAttempts++;
+    unawaited(_autoRecover(video, why));
+  }
+
+  Future<void> _autoRecover(VideoBrief video, String why) async {
+    _autoRecovering = true;
+    _lastRecoveryAt = DateTime.now();
+    debugPrint('AI BIT net: ${video.id} $why - starting it again at '
+        '$_position (try $_recoveryAttempts)');
+    try {
+      // Fresh URLs: the cached ones may be exactly what stopped working.
+      _repo.forget(video.id);
+      // And the player's own one retry is available again afterwards.
+      _recoveredVideoId = null;
+      await reloadCurrent();
+    } catch (e) {
+      debugPrint('AI BIT net: ${video.id} restart failed - $e');
+    } finally {
+      _autoRecovering = false;
+      _progressAt = DateTime.now();
+    }
   }
 
   /// Re-resolves the current video after an audio-only toggle or when the HD
@@ -3513,6 +3647,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _watchdog?.cancel();
+    _network?.removeListener(_onNetworkChanged);
     _soundOnlyTimer?.cancel();
     unawaited(_soundOnly.close());
     // The wakelock is process-wide, so a controller that goes away holding it

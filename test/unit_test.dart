@@ -847,6 +847,50 @@ Some blurb about the video.
     });
   });
 
+  group('PlaybackController.recoveryNeeded', () {
+    String? need({
+      bool online = true,
+      bool offlineFile = false,
+      bool hasError = false,
+      Duration? loadingFor,
+      Duration? stalledFor,
+      int attempts = 0,
+    }) =>
+        PlaybackController.recoveryNeeded(
+          online: online,
+          offlineFile: offlineFile,
+          hasError: hasError,
+          loadingFor: loadingFor,
+          stalledFor: stalledFor,
+          attempts: attempts,
+        );
+
+    test('a healthy video is left alone', () {
+      expect(need(), isNull);
+      expect(need(loadingFor: const Duration(seconds: 5)), isNull);
+      expect(need(stalledFor: const Duration(seconds: 5)), isNull);
+    });
+    test('a failed, stuck or frozen video is started again', () {
+      expect(need(hasError: true), 'failed');
+      expect(need(loadingFor: const Duration(seconds: 30)), 'stuck loading');
+      expect(need(stalledFor: const Duration(seconds: 20)), 'stalled');
+    });
+    test('never offline - it waits for the internet to come back', () {
+      expect(need(online: false, hasError: true), isNull);
+      expect(need(online: false, stalledFor: const Duration(minutes: 5)), isNull);
+    });
+    test('never for a downloaded file, which asking again cannot mend', () {
+      expect(need(offlineFile: true, hasError: true), isNull);
+    });
+    test('a genuinely broken video stops trying', () {
+      expect(need(hasError: true, attempts: 4), 'failed');
+      expect(
+        need(hasError: true, attempts: PlaybackController.maxAutoRecoveries),
+        isNull,
+      );
+    });
+  });
+
   group('PlaybackController.upgradeWorthwhile', () {
     bool worth(Duration position, Duration duration) =>
         PlaybackController.upgradeWorthwhile(

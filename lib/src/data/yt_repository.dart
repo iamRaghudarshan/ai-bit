@@ -75,6 +75,16 @@ class YtRepository {
     _resolving.clear();
   }
 
+  /// Drops what is cached or in flight for [videoId], so the next resolve
+  /// asks YouTube afresh. Used when a video is started again by itself after
+  /// failing or freezing: the URLs it had may be the reason.
+  void forget(String videoId) {
+    for (final key in ['$videoId:false', '$videoId:true']) {
+      _streamCache.remove(key);
+      _resolving.remove(key);
+    }
+  }
+
   /// The longest any youtube_explode call may take. Its own HTTP client has
   /// no timeout, so without this a call made just as the network dropped
   /// could wait indefinitely.
