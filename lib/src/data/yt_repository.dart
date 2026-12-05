@@ -41,7 +41,7 @@ class YtRepository {
       // ignore: prefer_initializing_formals
       _attestation = attestation;
 
-  final yt.YoutubeExplode _yt;
+  yt.YoutubeExplode _yt;
   final YoutubeSearchClient _search;
   final YoutubePlayerClient _player;
   final YoutubeBrowseClient _browse;
@@ -51,6 +51,34 @@ class YtRepository {
   /// it (and on the web preview) resolution stops at the routes that need no
   /// token, exactly as before it existed.
   final WebAttestation? _attestation;
+
+  /// What force-closing the app used to be the only way to get: every HTTP
+  /// client replaced with a fresh connection pool, anything stuck on the old
+  /// ones aborted, and no in-flight resolve left for a retap to wait on.
+  ///
+  /// Reported on iOS as "after the internet went off, it keeps loading until
+  /// I force close": a request in flight when the route vanished can sit on
+  /// a dead socket for many minutes, [resolve] shares that one attempt with
+  /// every later tap on the same video, and the youtube_explode calls had no
+  /// time limit at all. Called when the network route changes and when the
+  /// app returns after a while in the background (main.dart).
+  void resetConnections() {
+    if (isPreview) return;
+    debugPrint('AI BIT net: resetting connections');
+    final old = _yt;
+    _yt = yt.YoutubeExplode();
+    old.close();
+    _search.resetConnection();
+    _player.resetConnection();
+    _browse.resetConnection();
+    _comments.resetConnection();
+    _resolving.clear();
+  }
+
+  /// The longest any youtube_explode call may take. Its own HTTP client has
+  /// no timeout, so without this a call made just as the network dropped
+  /// could wait indefinitely.
+  static const _ytCallLimit = Duration(seconds: 20);
 
   /// Settings → Playback → "HD on every video". Bound from main.dart.
   bool hdUnlockEnabled = false;
@@ -823,7 +851,7 @@ class YtRepository {
   Future<yt.Video> videoDetails(String videoId) async {
     final cached = _detailCache[videoId];
     if (cached != null) return cached;
-    final video = await _yt.videos.get(videoId);
+    final video = await _yt.videos.get(videoId).timeout(_ytCallLimit);
     _detailCache[videoId] = video;
     return video;
   }
@@ -863,7 +891,7 @@ class YtRepository {
     // 2. The package's own related call, when the details are to hand.
     if (details != null) {
       try {
-        final list = await _yt.videos.getRelatedVideos(details);
+        final list = await _yt.videos.getRelatedVideos(details).timeout(_ytCallLimit);
         if (list != null && list.isNotEmpty) {
           return list.map(VideoBrief.fromYt).toList();
         }
@@ -939,7 +967,11 @@ class YtRepository {
     } catch (e) {
       debugPrint('AI BIT: channel videos browse failed for $channelId — $e');
     }
-    final videos = await _yt.channels.getUploads(channelId).take(limit).toList();
+    final videos = await _yt.channels
+        .getUploads(channelId)
+        .take(limit)
+        .toList()
+        .timeout(_ytCallLimit);
     return videos.map(VideoBrief.fromYt).toList();
   }
 
@@ -953,7 +985,7 @@ class YtRepository {
     } catch (e) {
       debugPrint('AI BIT: channel browse failed for $channelId — $e');
     }
-    final channel = await _yt.channels.get(channelId);
+    final channel = await _yt.channels.get(channelId).timeout(_ytCallLimit);
     return ChannelInfo(
       id: channelId,
       title: channel.title,
@@ -1037,7 +1069,7 @@ class YtRepository {
 
   /// Title and length of a YouTube playlist.
   Future<PlaylistBrief> playlistInfo(String playlistId) async {
-    final p = await _yt.playlists.get(playlistId);
+    final p = await _yt.playlists.get(playlistId).timeout(_ytCallLimit);
     return PlaylistBrief(
       id: playlistId,
       title: p.title,
@@ -1057,7 +1089,11 @@ class YtRepository {
     } catch (e) {
       debugPrint('AI BIT: playlist browse failed for $playlistId — $e');
     }
-    final videos = await _yt.playlists.getVideos(playlistId).take(limit).toList();
+    final videos = await _yt.playlists
+        .getVideos(playlistId)
+        .take(limit)
+        .toList()
+        .timeout(_ytCallLimit);
     return videos.map(VideoBrief.fromYt).toList();
   }
 
@@ -1753,13 +1789,20 @@ class YtRepository {
       final running = _resolving[key];
       if (running != null) return running;
     }
-    final attempt = _resolveNow(videoId, audioOnly: audioOnly, force: force);
+    // Bounded as a whole, so a stuck attempt fails and leaves [_resolving]
+    // instead of being handed to every later tap on this video.
+    final attempt = _resolveNow(videoId, audioOnly: audioOnly, force: force)
+        .timeout(_resolveLimit);
     _resolving[key] = attempt;
     attempt.then((_) {}, onError: (Object _) {}).whenComplete(() {
       if (identical(_resolving[key], attempt)) _resolving.remove(key);
     });
     return attempt;
   }
+
+  /// Two player requests (20 s each at worst, run together), the probe, and
+  /// a youtube_explode client or two behind them.
+  static const _resolveLimit = Duration(seconds: 45);
 
   Future<PlaybackSources> _resolveNow(
     String videoId, {
@@ -1879,7 +1922,7 @@ class YtRepository {
         final manifest = await _yt.videos.streamsClient.getManifest(
           videoId,
           ytClients: [client],
-        );
+        ).timeout(_ytCallLimit);
         final audioUrl = manifest.audioOnly.isEmpty
             ? null
             : manifest.audioOnly.withHighestBitrate().url.toString();
@@ -1948,7 +1991,7 @@ class YtRepository {
         final manifest = await _yt.videos.streamsClient.getManifest(
           videoId,
           ytClients: [client],
-        );
+        ).timeout(_ytCallLimit);
 
         final capped = await _downloadTracksCapped(videoId, manifest);
 
@@ -2209,7 +2252,7 @@ class YtRepository {
         final manifest = await _yt.videos.streamsClient.getManifest(
           videoId,
           ytClients: [client],
-        );
+        ).timeout(_ytCallLimit);
 
         final options = <DownloadOption>[];
         final audio = manifest.audioOnly.isEmpty

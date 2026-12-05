@@ -24,7 +24,18 @@ import 'dash_manifest.dart';
 class YoutubePlayerClient {
   YoutubePlayerClient({http.Client? client}) : _http = client ?? http.Client();
 
-  final http.Client _http;
+  http.Client _http;
+
+  /// Swaps in a fresh connection pool and force-closes the old one. After the
+  /// network drops or changes route, iOS can leave a pooled connection open
+  /// on an interface that no longer exists, and a request on it waits far
+  /// longer than any user will - which is what "keeps loading until I force
+  /// close the app" was. Closing aborts anything stuck on the old pool.
+  void resetConnection() {
+    final old = _http;
+    _http = http.Client();
+    old.close();
+  }
 
   static final _endpoint = Uri.parse(
     'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',

@@ -30,6 +30,14 @@ class NetworkService extends ChangeNotifier {
   /// nothing is blocked before [start] has seeded a real value.
   bool get isOnline => _isOnline;
 
+  String? _route;
+  int _routeChanges = 0;
+
+  /// Counts every change in the set of transports (Wi-Fi lost, cellular
+  /// gained, back online, ...). Connections opened on the old route may be
+  /// dead without knowing it, so a listener that sees this move resets them.
+  int get routeChanges => _routeChanges;
+
   /// Seeds the current transport and subscribes to changes.
   Future<void> start() async {
     // The browser preview has no metered network to protect and Chrome's
@@ -62,7 +70,11 @@ class NetworkService extends ChangeNotifier {
         (results.contains(ConnectivityResult.mobile) ||
             results.contains(ConnectivityResult.satellite));
 
-    if (mobile == _isMobile && online == _isOnline) return;
+    final route = ({...results}.map((r) => r.name).toList()..sort()).join(',');
+    final routeChanged = _route != null && route != _route;
+    _route = route;
+    if (routeChanged) _routeChanges++;
+    if (!routeChanged && mobile == _isMobile && online == _isOnline) return;
     _isMobile = mobile;
     _isOnline = online;
     notifyListeners();

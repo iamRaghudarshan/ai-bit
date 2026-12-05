@@ -320,6 +320,17 @@ class AiBitApp extends StatelessWidget {
           lazy: false,
           create: (_) => NetworkService()..start(),
         ),
+        // Fresh connections after the network changes or a long background,
+        // which a force close used to be the only way to get (see
+        // YtRepository.resetConnections).
+        Provider<_ConnectionReset>(
+          lazy: false,
+          create: (context) => _ConnectionReset(
+            context.read<YtRepository>(),
+            context.read<NetworkService>(),
+          ),
+          dispose: (_, reset) => reset.dispose(),
+        ),
         ChangeNotifierProvider<BatteryService>(
           lazy: false,
           create: (_) => BatteryService()..start(),
@@ -440,6 +451,47 @@ class AiBitApp extends StatelessWidget {
 /// for "match my device", resolved here against the platform locale rather
 /// than at write time — so changing the phone's language changes the feed,
 /// instead of pinning whatever it happened to be on the day of install.
+/// Resets the repository's connections when the network route changes, and
+/// when the app comes back after a minute or more in the background — iOS
+/// may have dropped or swapped the route while the app was suspended, with
+/// no connectivity event delivered to a frozen process.
+class _ConnectionReset with WidgetsBindingObserver {
+  _ConnectionReset(this._repo, this._network) : _seen = _network.routeChanges {
+    _network.addListener(_onNetwork);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  final YtRepository _repo;
+  final NetworkService _network;
+  int _seen;
+  DateTime? _pausedAt;
+
+  void _onNetwork() {
+    if (_network.routeChanges == _seen) return;
+    _seen = _network.routeChanges;
+    _repo.resetConnections();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final at = _pausedAt;
+      _pausedAt = null;
+      if (at != null &&
+          DateTime.now().difference(at) >= const Duration(minutes: 1)) {
+        _repo.resetConnections();
+      }
+    }
+  }
+
+  void dispose() {
+    _network.removeListener(_onNetwork);
+    WidgetsBinding.instance.removeObserver(this);
+  }
+}
+
 class _LocaleBinding {
   _LocaleBinding(
     YtRepository repository, {
