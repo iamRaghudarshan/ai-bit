@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -107,6 +108,8 @@ class _UpdateDetails extends StatelessWidget {
           'Latest: v${latest.version} (build ${latest.build})',
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
+        const SizedBox(height: 12),
+        _DownloadLink(url: latest.url),
         if (latest.notes.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(latest.notes),
@@ -186,6 +189,58 @@ class _RequiredUpdatePage extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The APK link, shown as well as behind the Download button: when the
+/// button cannot open a browser (none installed, or a skin blocks it), the
+/// link can be tapped, or copied and pasted into any browser.
+class _DownloadLink extends StatelessWidget {
+  const _DownloadLink({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url);
+    final shown = uri == null ? url : '${uri.host}${uri.path}';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => UpdatePrompt._download(url),
+              child: Text(
+                shown,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.brand,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: url));
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(content: Text('Link copied - paste it in your browser')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('Copy'),
+          ),
+        ],
       ),
     );
   }
