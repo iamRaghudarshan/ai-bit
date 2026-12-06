@@ -80,7 +80,7 @@ macOS and first compiles in CI.
 build from that tag — not from `main` unless they ask for latest — and hand
 back `app-arm64-v8a-release.apk` (~73MB) and the iOS build number.
 
-**Latest Android build is 2.35.4, build 183; iOS 2.35.4, build 182.**
+**Latest Android build is 2.35.5, build 184** (same code as 2.35.4, released only to test the forced-update prompt; published `0d755c3b…dc43c`, `min_supported_build` 184; no iOS build). **Before it: Android 2.35.4, build 183; iOS 2.35.4, build 182.**
 Published (`be902678…8901`, served copy hashed, `min_supported_build`
 183). 2.35.4 is network recovery: time limits on every youtube_explode call
 and on resolve(), `resetConnections()` on route change / long background,
