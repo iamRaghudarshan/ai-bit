@@ -364,7 +364,8 @@ playback crash, lock-screen media session) were found exactly this way.
 
 ### Download website and in-app updates
 
-> **7 December 2026: `safenesthub.in` was SUSPENDED by its registrar**
+> **7 December 2026: `safenesthub.in` was SUSPENDED by its registrar** (lifted
+> the same morning once the owner verified; if it recurs, this is the shape)
 > (HostingRaja / OVI Hosting, "verification hold": the registrant email was
 > never verified; name servers moved to `*.verification-hold.suspended-domain.com`
 > at 6 Dec 17:00 UTC). While it lasts, no install can fetch the manifest or the
