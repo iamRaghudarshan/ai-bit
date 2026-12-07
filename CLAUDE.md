@@ -364,6 +364,14 @@ playback crash, lock-screen media session) were found exactly this way.
 
 ### Download website and in-app updates
 
+> **7 December 2026: `safenesthub.in` was SUSPENDED by its registrar**
+> (HostingRaja / OVI Hosting, "verification hold": the registrant email was
+> never verified; name servers moved to `*.verification-hold.suspended-domain.com`
+> at 6 Dec 17:00 UTC). While it lasts, no install can fetch the manifest or the
+> APK — the update check fails as a network error. Only the owner can clear it.
+> Check with `curl https://rdap.org/domain/safenesthub.in` (nameservers), **not**
+> by curling the site from this PC, which resolves the domain to 127.0.0.1.
+>
 > **STATUS, 25 September 2026 — the move is done for new builds. Read this
 > before touching updates.**
 >
