@@ -889,6 +889,20 @@ sideloaded APKs are the distribution model. **Stable baseline is 2.6.1**, tag
 
 ### Stream resolution is the fragile core
 
+**11 December 2026: videos stopped playing, and IOS_PRODUCER is the fix.**
+YouTube stopped returning the 360p progressive stream for most videos (only
+evergreen ones like dQw4w9WgXcQ kept it), the IOS/ANDROID adaptive tracks
+still stop at ~60 s, ANDROID 20.10.38 and ANDROID_VR began answering "Sign
+in to confirm you're not a bot" — so `check_playback.dart` showed 4/6 videos
+with nothing playable. `IOS_PRODUCER` 0.147.945 (yt-dlp added it 2026.11.23)
+returns an `hlsManifestUrl` to 1080p for every video tried, and its last
+segment is served with a plain User-Agent: it is first in
+`player_client.dart`'s `_clients` so its ladder wins. IOS/ANDROID were bumped
+to yt-dlp's 21.26.4 / 21.26.364. `tool/check_player_client.dart` runs the
+app's own client and fetches each ladder's LAST segment — 8/8 on this PC.
+When playback breaks again, read yt-dlp's `INNERTUBE_CLIENTS`
+(`yt_dlp/extractor/youtube/_base.py`) for the current client set.
+
 `lib/src/data/yt_repository.dart` wraps `youtube_explode_dart`. The player
 takes exactly **one URL**, so a *combined* video+audio stream is the only thing
 it can be handed directly — and YouTube has retired all of those above the

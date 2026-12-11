@@ -46,37 +46,60 @@ class YoutubePlayerClient {
   /// Android is the only one giving it for live. Re-check with
   /// `tool/check_player_api.dart` if playback regresses.
   static const _clients = <_ClientProfile>[
+    // December 2026: YouTube stopped serving the 360p progressive stream for
+    // most videos, and the IOS/ANDROID adaptive tracks stop at ~60 s, so
+    // nearly every video failed to start. IOS_PRODUCER (the YouTube Studio
+    // app; yt-dlp added it in 2026.11.23) returns an HLS ladder to 1080p for
+    // every video tried, whose LAST segment is served - it plays to the end
+    // on both platforms. Asked first so its ladder wins. Re-check with the
+    // probes before reordering.
+    _ClientProfile(
+      name: 'ios_producer',
+      context: {
+        'clientName': 'IOS_PRODUCER',
+        'clientVersion': '0.147.945',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+      userAgent:
+          'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    ),
     _ClientProfile(
       name: 'ios',
       context: {
         'clientName': 'IOS',
-        'clientVersion': '20.10.4',
+        'clientVersion': '21.26.4',
         'deviceMake': 'Apple',
         'deviceModel': 'iPhone16,2',
-        'osName': 'IOS',
-        'osVersion': '18.1.0.22B83',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
         'hl': 'en',
         'gl': 'US',
         'timeZone': 'UTC',
         'utcOffsetMinutes': 0,
       },
       userAgent:
-          'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+          'com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
     ),
     _ClientProfile(
       name: 'android',
       context: {
         'clientName': 'ANDROID',
-        'clientVersion': '20.10.38',
+        'clientVersion': '21.26.364',
         'osName': 'Android',
         'osVersion': '11',
+        'androidSdkVersion': 30,
         'hl': 'en',
         'gl': 'US',
         'timeZone': 'UTC',
         'utcOffsetMinutes': 0,
       },
       userAgent:
-          'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+          'com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip',
     ),
   ];
 
