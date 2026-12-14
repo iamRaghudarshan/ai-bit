@@ -900,6 +900,12 @@ segment is served with a plain User-Agent: it is first in
 `player_client.dart`'s `_clients` so its ladder wins. IOS/ANDROID were bumped
 to yt-dlp's 21.26.4 / 21.26.364. `tool/check_player_client.dart` runs the
 app's own client and fetches each ladder's LAST segment — 8/8 on this PC.
+YouTube also refuses single requests at random (the same client is OK on
+the next try), so `_retryLadderClient` asks IOS_PRODUCER twice more when
+nothing startable came back. Downloads go through youtube_explode with a
+custom `_iosProducer` `YoutubeApiClient` first in `_clientChain`; with no
+combined file, "360p" is the 360p AVC track joined to AAC
+(`tool/check_download.dart` fetches whole files and checks exact sizes).
 When playback breaks again, read yt-dlp's `INNERTUBE_CLIENTS`
 (`yt_dlp/extractor/youtube/_base.py`) for the current client set.
 
