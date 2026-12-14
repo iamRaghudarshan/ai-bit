@@ -16,6 +16,7 @@ import 'package:ai_bit/src/data/live_chat_client.dart';
 import 'package:ai_bit/src/data/upload_notifier.dart';
 import 'package:ai_bit/src/data/custom_feeds.dart';
 import 'package:ai_bit/src/data/interests.dart';
+import 'package:ai_bit/src/data/db.dart' show resumePointFor;
 import 'package:ai_bit/src/data/models.dart';
 import 'package:ai_bit/src/data/player_client.dart';
 import 'package:http/http.dart' as http;
@@ -47,6 +48,26 @@ import 'package:ai_bit/src/core/seek_session.dart';
 import 'package:ai_bit/src/core/storyboard.dart';
 
 void main() {
+  group('resume point: videos must not skip their start', () {
+    test('a short look starts from the top', () {
+      expect(resumePointFor(positionMs: 12000, durationMs: 600000), isNull);
+      expect(resumePointFor(positionMs: 29000), isNull);
+    });
+    test('a real partial watch resumes', () {
+      expect(resumePointFor(positionMs: 120000, durationMs: 600000),
+          const Duration(minutes: 2));
+    });
+    test('a finished video starts again', () {
+      expect(resumePointFor(positionMs: 590000, durationMs: 600000), isNull);
+      // past 95% on a long video, more than 15 s from the end
+      expect(resumePointFor(positionMs: 3500000, durationMs: 3600000), isNull);
+    });
+    test('unknown length still resumes a real partial watch', () {
+      expect(resumePointFor(positionMs: 60000), const Duration(minutes: 1));
+    });
+  });
+
+
   group('new-upload notifications', () {
     const feed = '<feed><title>Chan</title><published>2008-03-21T15:25:54+00:00</published>'
         '<entry><yt:videoId>AAAAAAAAAAA</yt:videoId><title>Old &amp; gold</title>'

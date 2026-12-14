@@ -3641,7 +3641,15 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       );
       return;
     }
-    unawaited(_db.savePosition(video.id, _position));
+    // With the length, so a finished video is recognised as finished and
+    // starts from the top next time (see resumePointFor).
+    unawaited(
+      _db.savePosition(
+        video.id,
+        _position,
+        duration: _duration > Duration.zero ? _duration : null,
+      ),
+    );
   }
 
   @override

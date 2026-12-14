@@ -692,13 +692,11 @@ class AppDatabase {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    final ms = rows.first['position_ms'] as int? ?? 0;
-    final total = rows.first['duration_ms'] as int?;
-    // Ignore a resume point in the first 10s or the last 15s — restarting or
-    // re-finishing a video is what the user actually wants there.
-    if (ms < 10000) return null;
-    if (total != null && ms > total - 15000) return null;
-    return Duration(milliseconds: ms);
+    final at = resumePointFor(
+      positionMs: rows.first['position_ms'] as int? ?? 0,
+      durationMs: rows.first['duration_ms'] as int?,
+    );
+    return at;
   }
 
   /// Watched fraction (0..1) for each of [videoIds] that has a history row
@@ -1764,4 +1762,22 @@ double watchedFraction(int? positionMs, int? durationMs) {
   if (positionMs == null || durationMs == null) return 0;
   if (positionMs <= 0 || durationMs <= 0) return 0;
   return (positionMs / durationMs).clamp(0.0, 1.0);
+}
+
+/// Where a video seen before should reopen, or null for the beginning.
+///
+/// Reported as "videos sometimes skip the start": a video left after ten
+/// seconds, or played for a while by autoplay, reopened partway in, and
+/// long-form positions were saved without the length, so a finished video
+/// could not be recognised as finished and reopened near its end.
+///
+/// So the beginning wins unless at least 30 s were watched, and a video in its
+/// last 15 s or past 95% counts as finished and starts again from the top.
+Duration? resumePointFor({required int positionMs, int? durationMs}) {
+  if (positionMs < 30000) return null;
+  if (durationMs != null && durationMs > 0) {
+    if (positionMs > durationMs - 15000) return null;
+    if (positionMs > durationMs * 0.95) return null;
+  }
+  return Duration(milliseconds: positionMs);
 }
