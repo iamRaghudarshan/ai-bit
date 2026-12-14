@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:http/http.dart' as http;
 
@@ -211,12 +212,42 @@ class YoutubePlayerClient {
         continue;
       }
     }
+    // Nothing startable. Since December 2026 YouTube refuses individual
+    // requests at random ("Sign in to confirm you're not a bot") - the same
+    // client answers OK on the next try - so the ladder client is asked again
+    // rather than failing the video. Each try is ~150 ms.
+    if (!found.any((s) => s.muxedUrl != null)) {
+      final again = await _retryLadderClient(videoId);
+      if (again != null) return again;
+    }
     if (found.isNotEmpty) return PlayerStreams.merge(found);
     if (reason != null) throw PlayerUnavailableException(reason);
     return null;
   }
 
   static const _straggler = Duration(milliseconds: 1500);
+
+  /// Asks [_clients]' first profile (the one that returns a full-length HLS
+  /// ladder) up to twice more, returning the ladder or null.
+  Future<PlayerStreams?> _retryLadderClient(String videoId) async {
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await Future<void>.delayed(Duration(milliseconds: 250 * attempt));
+        final json = await _request(videoId, _clients.first);
+        final status = json['playabilityStatus'] as Map?;
+        if (status?['status'] != 'OK') {
+          developer.log('AI BIT: ${_clients.first.name} retry $attempt refused '
+              '$videoId - ${status?['reason']}');
+          continue;
+        }
+        final streams = _parse(json);
+        if (streams.hlsUrl != null) return streams;
+      } catch (e) {
+        developer.log('AI BIT: ${_clients.first.name} retry $attempt failed - $e');
+      }
+    }
+    return null;
+  }
 
   /// Whether a response alone is enough to start playing.
   bool _startable(Map<String, dynamic> json) {

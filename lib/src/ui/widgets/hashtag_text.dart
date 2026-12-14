@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/hashtags.dart';
+import '../../data/comments_client.dart' show splitCommentTimestamps;
 import '../search_page.dart';
 
 /// Text whose #hashtags are blue and open a search for the tag, as YouTube's
@@ -17,6 +18,7 @@ class HashtagText extends StatefulWidget {
     this.overflow,
     this.selectable = false,
     this.beforeOpen,
+    this.onTimestamp,
   });
 
   final String text;
@@ -31,6 +33,10 @@ class HashtagText extends StatefulWidget {
 
   /// Runs before the search opens - a sheet closes itself here.
   final VoidCallback? beforeOpen;
+
+  /// When set, timestamps like 2:35 or 1:02:03 are links that call this -
+  /// the description's "jump to" times, as on YouTube.
+  final void Function(Duration)? onTimestamp;
 
   @override
   State<HashtagText> createState() => _HashtagTextState();
@@ -65,17 +71,35 @@ class _HashtagTextState extends State<HashtagText> {
         (Theme.of(context).brightness == Brightness.dark
             ? const Color(0xFF3EA6FF)
             : const Color(0xFF065FD4));
+    List<InlineSpan> tags(String text) => [
+          for (final run in splitHashtags(text))
+            if (run.isTag)
+              TextSpan(
+                text: run.text,
+                style: TextStyle(color: color).merge(widget.tagStyle),
+                recognizer:
+                    (TapGestureRecognizer()..onTap = () => _open(run.tag!))
+                      .._register(_recognizers),
+              )
+            else
+              TextSpan(text: run.text),
+        ];
+    final onTimestamp = widget.onTimestamp;
     final spans = <InlineSpan>[
-      for (final run in splitHashtags(widget.text))
-        if (run.isTag)
-          TextSpan(
-            text: run.text,
-            style: TextStyle(color: color).merge(widget.tagStyle),
-            recognizer: (TapGestureRecognizer()..onTap = () => _open(run.tag!))
-              .._register(_recognizers),
-          )
-        else
-          TextSpan(text: run.text),
+      if (onTimestamp == null)
+        ...tags(widget.text)
+      else
+        for (final part in splitCommentTimestamps(widget.text))
+          if (part.seekTo == null)
+            ...tags(part.text)
+          else
+            TextSpan(
+              text: part.text,
+              style: TextStyle(color: color, fontWeight: FontWeight.w500),
+              recognizer:
+                  (TapGestureRecognizer()..onTap = () => onTimestamp(part.seekTo!))
+                    .._register(_recognizers),
+            ),
     ];
     final span = TextSpan(style: widget.style, children: spans);
     if (widget.selectable) return SelectableText.rich(span);

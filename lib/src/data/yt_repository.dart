@@ -2044,7 +2044,11 @@ class YtRepository {
         // Not when the tracks are capped: that download would stop about a
         // minute in and then be joined into a truncated file. The 360p file
         // below is what plays to the end.
-        if (hd &&
+        // Also when there is no combined file at all - most videos since
+        // December 2026 - the 360p choice is the 360p track joined to sound.
+        final joinFor360 = !hd && manifest.muxed.isEmpty;
+        final wantHeight = joinFor360 ? 360 : requestedHeight;
+        if ((hd || joinFor360) &&
             !capped &&
             manifest.videoOnly.isNotEmpty &&
             manifest.audioOnly.isNotEmpty) {
@@ -2053,6 +2057,7 @@ class YtRepository {
             // The requested height exactly where it exists, otherwise the
             // nearest below it, otherwise the best there is — so a picker entry
             // always resolves to something rather than failing.
+            final requestedHeight = wantHeight;
             final video = requestedHeight == null
                 ? videos.first
                 : (videos.firstWhere(
@@ -2283,7 +2288,8 @@ class YtRepository {
             // Every rendition except 360p, which the combined stream below
             // covers without a mux. This includes 144p/240p, so the smallest
             // sizes are downloadable for data saving.
-            if (h == 360 || !seen.add(h)) continue;
+            // ...unless there is no combined file, when 360p is joined too.
+            if ((h == 360 && muxed != null) || !seen.add(h)) continue;
             options.add(DownloadOption(
               audioOnly: false,
               quality: '${h}p',
@@ -2434,7 +2440,33 @@ class YtRepository {
     return sources;
   }
 
+  /// The YouTube Studio iOS app. Since December 2026 the only client whose
+  /// separate tracks serve to the END (the others stop at ~60 s and most
+  /// videos lost their 360p combined file), so downloads ask it first. See
+  /// the IOS_PRODUCER note in `player_client.dart`.
+  static const _producerUa =
+      'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+  static const _iosProducer = yt.YoutubeApiClient({
+    'context': {
+      'client': {
+        'clientName': 'IOS_PRODUCER',
+        'clientVersion': '0.147.945',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'userAgent': _producerUa,
+        'hl': 'en',
+        'gl': 'US',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+    },
+  }, 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+      headers: {'User-Agent': _producerUa});
+
   static final _clientChain = <yt.YoutubeApiClient>[
+    _iosProducer,
     yt.YoutubeApiClient.androidVr,
     yt.YoutubeApiClient.androidSdkless,
     // ignore: deprecated_member_use

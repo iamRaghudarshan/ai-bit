@@ -8,7 +8,31 @@ import 'dart:io';
 
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+// Same as YtRepository._iosProducer: since December 2026 the only client
+// whose separate tracks serve to the end.
+const _producerUa =
+    'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+const _iosProducer = YoutubeApiClient({
+  'context': {
+    'client': {
+      'clientName': 'IOS_PRODUCER',
+      'clientVersion': '0.147.945',
+      'deviceMake': 'Apple',
+      'deviceModel': 'iPhone16,2',
+      'userAgent': _producerUa,
+      'hl': 'en',
+      'gl': 'US',
+      'osName': 'iPhone',
+      'osVersion': '18.3.2.22D82',
+      'timeZone': 'UTC',
+      'utcOffsetMinutes': 0,
+    },
+  },
+}, 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+    headers: {'User-Agent': _producerUa});
+
 final _clients = <YoutubeApiClient>[
+  _iosProducer,
   YoutubeApiClient.androidVr,
   YoutubeApiClient.androidSdkless,
   // ignore: deprecated_member_use
@@ -27,6 +51,7 @@ Future<void> main(List<String> args) async {
   stdout.writeln('Downloading $id (${audioOnly ? 'audio only' : 'video'})\n');
 
   StreamInfo? chosen;
+  StreamInfo? joinedAudio;
   for (final client in _clients) {
     try {
       final manifest =
@@ -52,8 +77,29 @@ Future<void> main(List<String> args) async {
         final muxed = manifest.muxed.toList()
           ..sort((a, b) =>
               b.videoResolution.height.compareTo(a.videoResolution.height));
-        if (muxed.isEmpty) continue;
-        chosen = muxed.first;
+        if (muxed.isNotEmpty) {
+          chosen = muxed.first;
+        } else {
+          // No combined file (most videos since December 2026): the app
+          // joins the 360p AVC track to the AAC sound, so fetch both.
+          final avc = manifest.videoOnly
+              .where((v) =>
+                  v.container.name == 'mp4' &&
+                  v.videoCodec.toLowerCase().startsWith('avc'))
+              .toList()
+            ..sort((a, b) => (a.videoResolution.height - 360)
+                .abs()
+                .compareTo((b.videoResolution.height - 360).abs()));
+          final aac = manifest.audioOnly
+              .where((t) => t.container.name.toLowerCase().contains('mp4'))
+              .toList();
+          if (avc.isEmpty || aac.isEmpty) continue;
+          chosen = avc.first;
+          joinedAudio = aac.reduce(
+            (a, b) => a.bitrate.compareTo(b.bitrate) >= 0 ? a : b,
+          );
+          stdout.writeln('no combined file - 360p track + sound, joined');
+        }
       }
       break;
     } catch (e) {
@@ -68,16 +114,24 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  var failed = false;
+  for (final part in [chosen, ?joinedAudio]) {
+    if (!await _fetch(yt, id, part)) failed = true;
+  }
+  yt.close();
+  stdout.writeln(failed ? 'RESULT: downloads are broken.' : 'RESULT: downloads work.');
+  if (failed) exitCode = 1;
+}
+
+Future<bool> _fetch(YoutubeExplode yt, String id, StreamInfo chosen) async {
   stdout.writeln('rendition  ${chosen.qualityLabel}  '
       '${chosen.container.name}  ${chosen.size.totalMegaBytes.toStringAsFixed(2)} MB');
-
   final file = File(
-    '${Directory.systemTemp.path}/aibit_$id.${chosen.container.name}',
+    '${Directory.systemTemp.path}/aibit_${id}_${chosen.tag}.${chosen.container.name}',
   );
   final sink = file.openWrite();
   final started = DateTime.now();
   var received = 0;
-
   try {
     await for (final chunk in yt.videos.streamsClient.get(chosen)) {
       sink.add(chunk);
@@ -86,26 +140,19 @@ Future<void> main(List<String> args) async {
     }
     await sink.flush();
     await sink.close();
-
     final seconds = DateTime.now().difference(started).inMilliseconds / 1000;
     final onDisk = await file.length();
-    stdout.writeln('\n\nwrote      $onDisk bytes in '
-        '${seconds.toStringAsFixed(1)}s '
-        '(${(onDisk / 1048576 / seconds).toStringAsFixed(2)} MB/s)');
-
+    stdout.writeln('\nwrote      $onDisk bytes in ${seconds.toStringAsFixed(1)}s');
     if (onDisk != chosen.size.totalBytes) {
-      stdout.writeln('WARN: size mismatch, expected ${chosen.size.totalBytes}');
+      stdout.writeln('FAIL: expected ${chosen.size.totalBytes} bytes - stopped partway');
+      return false;
     }
-    stdout.writeln(onDisk > 0
-        ? 'RESULT: downloads work.'
-        : 'RESULT: empty file — downloads are broken.');
-    if (onDisk == 0) exitCode = 1;
+    return true;
   } catch (e) {
     await sink.close();
     stdout.writeln('\nFAIL: $e');
-    exitCode = 1;
+    return false;
   } finally {
     if (await file.exists()) await file.delete();
-    yt.close();
   }
 }

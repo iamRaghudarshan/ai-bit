@@ -116,6 +116,10 @@ Future<void> showDescriptionSheet(
                   body,
                   selectable: true,
                   beforeOpen: () => Navigator.pop(sheetContext),
+                  onTimestamp: (at) {
+                    onSeek(at);
+                    Navigator.pop(sheetContext);
+                  },
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(height: 1.5),
