@@ -12,6 +12,7 @@ import 'src/core/app_navigator.dart';
 import 'src/core/incoming_links.dart';
 import 'src/core/theme.dart';
 import 'src/data/upload_notifier.dart';
+import 'src/data/crash_reports.dart';
 import 'src/data/attestation/attestation_service.dart';
 import 'src/data/battery_service.dart';
 import 'src/data/data_usage_service.dart';
@@ -96,6 +97,11 @@ Future<void> main() async {
     Timer(const Duration(seconds: 2), () {
       if (_navigatorKey.currentContext == null) return;
       UpdatePrompt.checkOnLaunch(() => _navigatorKey.currentContext!);
+    });
+    // Went down last time? Say so, with the report one tap from being sent.
+    Timer(const Duration(seconds: 3), () {
+      if (_navigatorKey.currentContext == null) return;
+      CrashReports.checkOnLaunch(() => _navigatorKey.currentContext!);
     });
   });
 }

@@ -33,7 +33,21 @@ class BetterPlayerForegroundService : Service() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ACTIVITY_NAME = "activityName"
 
+        // PATCH 35: a start and a stop in quick succession crashed the app.
+        // startForegroundService obliges the service to call startForeground
+        // within seconds of being created; stopService landing before
+        // onStartCommand destroys it without that call, and Android kills the
+        // whole process ("did not then call Service.startForeground"). That
+        // happened whenever the last player was disposed right after a source
+        // was set - closing the mini player while a video loaded. Now a stop
+        // that arrives before the service is foreground is only remembered;
+        // onStartCommand goes foreground (meeting the obligation) and then
+        // stops itself. All of this runs on the main thread.
+        private var pendingStart = false
+        private var stopRequested = false
+
         fun start(context: Context, title: String?, activityName: String?) {
+            stopRequested = false
             try {
                 val intent = Intent(context, BetterPlayerForegroundService::class.java).apply {
                     putExtra(EXTRA_TITLE, title ?: "Playing media")
@@ -44,12 +58,19 @@ class BetterPlayerForegroundService : Service() {
                 } else {
                     context.startService(intent)
                 }
+                pendingStart = true
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start foreground service", e)
             }
         }
 
         fun stop(context: Context) {
+            if (pendingStart) {
+                // Not foreground yet: stopping now is the crash. Let
+                // onStartCommand go foreground and stop itself.
+                stopRequested = true
+                return
+            }
             try {
                 val intent = Intent(context, BetterPlayerForegroundService::class.java)
                 context.stopService(intent)
@@ -68,17 +89,33 @@ class BetterPlayerForegroundService : Service() {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Playing media"
         val activityName = intent?.getStringExtra(EXTRA_ACTIVITY_NAME) ?: "MainActivity"
 
-        createNotificationChannel()
-        val notification = buildNotification(title, activityName)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        pendingStart = false
+        // PATCH 35: guarded. Android 12+ can refuse startForeground for an
+        // app it no longer counts as in use (ForegroundServiceStartNotAllowed),
+        // and unguarded that exception took the whole app down. Refused, the
+        // service just goes away; playback carries on as it would have
+        // without it.
+        try {
+            createNotificationChannel()
+            val notification = buildNotification(title, activityName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not go foreground", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (stopRequested) {
+            stopRequested = false
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWifiLock()

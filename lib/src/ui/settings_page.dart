@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/settings_rules.dart';
 import '../data/battery_service.dart';
+import '../data/crash_reports.dart';
 import '../data/network_service.dart';
 import '../data/interests.dart';
 import '../data/ranker_trainer.dart';
@@ -476,6 +477,64 @@ class SettingsPage extends StatelessWidget {
               onTap: () => _checkForUpdates(context),
             ),
           ),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            Builder(
+              builder: (context) => ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('Crash reports'),
+                subtitle: const Text(
+                  'Why the app closed by itself, to share for a fix.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showCrashReports(context),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showCrashReports(BuildContext context) async {
+    // Picks up anything recorded since launch, too.
+    await CrashReports.collect();
+    final reports = await CrashReports.saved();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Crash reports'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: reports.isEmpty
+              ? const Text('None recorded. The app has not closed by itself.')
+              : SingleChildScrollView(
+                  child: SelectableText(
+                    reports,
+                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                  ),
+                ),
+        ),
+        actions: [
+          if (reports.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                await CrashReports.clear();
+                if (dialog.mounted) Navigator.pop(dialog);
+              },
+              child: const Text('Clear'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Close'),
+          ),
+          if (reports.isNotEmpty)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialog);
+                CrashReports.share(reports);
+              },
+              child: const Text('Share'),
+            ),
         ],
       ),
     );

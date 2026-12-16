@@ -1,5 +1,7 @@
 package com.personal.aibit.ai_bit
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -11,6 +13,8 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.Date
 
 /**
  * Hosts the Flutter engine and registers the channels this app implements
@@ -38,6 +42,11 @@ class MainActivity : FlutterActivity() {
 
         /** App lock asks the window to hide itself from the task switcher. */
         const val WINDOW_CHANNEL = "ai.bit/window"
+
+        const val CRASH_FILE = "last_crash.txt"
+
+        /** Once per process; the Activity can be recreated. */
+        var crashRecorderInstalled = false
     }
 
     private var channel: MethodChannel? = null
@@ -50,6 +59,7 @@ class MainActivity : FlutterActivity() {
     private var pendingLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashRecorder()
         super.onCreate(savedInstanceState)
         // Only a genuinely new launch carries a link worth opening. Android
         // re-delivers the original Intent when the process is recreated or
@@ -134,6 +144,24 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Why the app last went away, for "AI BIT closed unexpectedly" and
+        // Settings -> About -> Crash reports. Read once per launch by Dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ai.bit/crash")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "report" -> result.success(
+                        try {
+                            crashReport()
+                        } catch (e: Exception) {
+                            Log.w(TAG, "crash report not read", e)
+                            null
+                        }
+                    )
 
                     else -> result.notImplemented()
                 }
@@ -276,6 +304,88 @@ class MainActivity : FlutterActivity() {
         incoming?.setMethodCallHandler(null)
         incoming = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /**
+     * Writes the stack of any uncaught JVM exception to a file before the
+     * process dies, then lets the usual handler kill it. The system's exit
+     * record (below) says *that* it crashed; this says *where*.
+     */
+    private fun installCrashRecorder() {
+        if (crashRecorderInstalled) return
+        crashRecorderInstalled = true
+        val file = File(applicationContext.filesDir, CRASH_FILE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val trace = Log.getStackTraceString(error).take(16000)
+                file.writeText("Time: ${Date()}\nThread: ${thread.name}\n$trace")
+            } catch (_: Throwable) {
+                // Nothing more can be done in a dying process.
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    /**
+     * Everything new about how the app last ended: the recorded stack, and
+     * Android's own exit records (crash, native crash, not responding, killed
+     * for memory, or any death while on screen or playing). Null if there is
+     * nothing new. Exit records are kept by Android across updates, so the
+     * first launch of a build with this reports crashes from the one before.
+     */
+    private fun crashReport(): String? {
+        val parts = mutableListOf<String>()
+        val file = File(filesDir, CRASH_FILE)
+        if (file.exists()) {
+            parts += "== Crash ==\n" + file.readText()
+            file.delete()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val prefs = getSharedPreferences("aibit_crash", MODE_PRIVATE)
+            val seen = prefs.getLong("lastExit", 0L)
+            var newest = seen
+            val manager = getSystemService(ActivityManager::class.java)
+            for (exit in manager.getHistoricalProcessExitReasons(packageName, 0, 15)) {
+                if (exit.timestamp <= seen) continue
+                newest = maxOf(newest, exit.timestamp)
+                val visible =
+                    exit.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+                val reason = when (exit.reason) {
+                    ApplicationExitInfo.REASON_CRASH -> "crash"
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                    ApplicationExitInfo.REASON_ANR -> "not responding (ANR)"
+                    ApplicationExitInfo.REASON_LOW_MEMORY -> "killed: low memory"
+                    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "killed: resource use"
+                    ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "failed to start"
+                    ApplicationExitInfo.REASON_SIGNALED,
+                    ApplicationExitInfo.REASON_OTHER,
+                    ApplicationExitInfo.REASON_UNKNOWN ->
+                        if (visible) "killed by the system (reason ${exit.reason})" else null
+                    else -> null
+                } ?: continue
+                val entry = StringBuilder()
+                entry.append("== $reason, ${Date(exit.timestamp)} ==\n")
+                entry.append("description: ${exit.description}\n")
+                entry.append("importance: ${exit.importance}, status: ${exit.status}, ")
+                entry.append("pss: ${exit.pss / 1024} MB, rss: ${exit.rss / 1024} MB\n")
+                // An ANR's trace is text (a native crash's is binary protobuf).
+                if (exit.reason == ApplicationExitInfo.REASON_ANR) {
+                    try {
+                        exit.traceInputStream?.use { stream ->
+                            val bytes = ByteArray(12000)
+                            val n = stream.read(bytes)
+                            if (n > 0) entry.append(String(bytes, 0, n))
+                        }
+                    } catch (e: Exception) {
+                        entry.append("(trace unreadable: $e)\n")
+                    }
+                }
+                parts += entry.toString()
+            }
+            if (newest > seen) prefs.edit().putLong("lastExit", newest).apply()
+        }
+        return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }
 
     private fun canDrawOverlays(): Boolean =

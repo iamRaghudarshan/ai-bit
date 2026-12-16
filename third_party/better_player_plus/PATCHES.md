@@ -381,6 +381,18 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
    now the right way round. A play from a headset or the lock screen on a
    finished item reports `skipToNext` (`remotePlay`).
 
+35. Android `BetterPlayerForegroundService.kt`: two ways this service could
+   kill the app.
+   - A `stop()` that landed before `onStartCommand` destroyed a service
+     started with `startForegroundService` that had never called
+     `startForeground`. Android kills the process for that. It happened when
+     the last player was disposed just after a source was set. Such a stop is
+     now remembered (`stopRequested`), and the service goes foreground and
+     then stops itself.
+   - `startForeground` itself is now in a try. On Android 12+ it can throw
+     `ForegroundServiceStartNotAllowedException`. Refused, the service stops
+     instead of crashing the app.
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a
