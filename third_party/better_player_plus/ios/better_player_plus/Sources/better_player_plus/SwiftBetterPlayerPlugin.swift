@@ -91,6 +91,19 @@ public class BetterPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatformViewFac
         UIApplication.shared.endReceivingRemoteControlEvents()
     }
 
+    /// PATCH 33: play from a headset or the lock screen. At the end of the
+    /// item AVPlayer cannot play on, so the app is told "next" instead.
+    private func remotePlay(_ player: BetterPlayer) {
+        if let item = player.player.currentItem,
+           item.duration.isNumeric,
+           CMTimeGetSeconds(item.duration) > 0,
+           CMTimeGetSeconds(item.currentTime()) >= CMTimeGetSeconds(item.duration) - 0.5 {
+            player.eventSink?(["event": "skipToNext"])
+        } else {
+            player.eventSink?(["event": "play"])
+        }
+    }
+
     private func setupRemoteCommands(_ player: BetterPlayer) {
         if remoteCommandsInitialized { return }
         let commandCenter = MPRemoteCommandCenter.shared()
@@ -103,15 +116,25 @@ public class BetterPlayerPlugin: NSObject, FlutterPlugin, FlutterPlatformViewFac
             commandCenter.changePlaybackPositionCommand.isEnabled = true
         }
 
+        // PATCH 33: a headset's button arrives as the toggle, and this sent
+        // "play" while playing and "pause" while paused - the press did
+        // nothing either way. Inverted to what a toggle means. Play on a
+        // finished video is reported as "next" so the app decides between
+        // autoplay and a replay; AVPlayer will not play from its end.
         commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self = self, let player = self.notificationPlayer else { return .commandFailed }
-            if player.isPlaying { player.eventSink?(["event": "play"]) } else { player.eventSink?(["event": "pause"]) }
+            if player.isPlaying {
+                player.eventSink?(["event": "pause"])
+            } else {
+                self.remotePlay(player)
+            }
             return .success
         }
 
         commandCenter.playCommand.addTarget { [weak self] _ in
             guard let self = self, let player = self.notificationPlayer else { return .commandFailed }
-            player.eventSink?(["event": "play"]) ; return .success
+            self.remotePlay(player)
+            return .success
         }
 
         commandCenter.pauseCommand.addTarget { [weak self] _ in
@@ -308,6 +331,10 @@ extension BetterPlayerPlugin {
             result(nil)
         case "pause":
             player.pause(); result(nil)
+        case "preloadNext":
+            // PATCH 34: see BetterPlayer.preloadNext.
+            player.preloadNext(argsMap["uri"] as? String, headers: argsMap["headers"] as? [String: Any] ?? [:])
+            result(nil)
         case "setSpeed":
             if let speed = (argsMap["speed"] as? NSNumber)?.doubleValue { player.setSpeed(speed, result: result) } else { result(nil) }
         case "setTrackParameters":

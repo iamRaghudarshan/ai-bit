@@ -368,6 +368,19 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
    `video_player.dart`. AI BIT calls it in the last 30 s of a video and when
    the end-screen countdown starts (`_preloadNext`).
 
+   iOS (`BetterPlayer.swift`, `SwiftBetterPlayerPlugin.swift`): `preloadNext`
+   puts the next URL's `AVPlayerItem` in a hidden, muted, paused `AVPlayer`
+   with no external playback and `preferredForwardBufferDuration = 8`. That
+   loads its playlists and first seconds under the current item's bitrate and
+   resolution ceiling. `setDataSourceURL` takes the item out of the hidden
+   player and adopts it when the URL matches, the cache is off and there is
+   no DRM. An item can belong to only one player at a time.
+
+   Also iOS, same report as #33: `togglePlayPauseCommand` sent "play" while
+   playing and "pause" while paused, so a headset button did nothing. It is
+   now the right way round. A play from a headset or the lock screen on a
+   finished item reports `skipToNext` (`remotePlay`).
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a

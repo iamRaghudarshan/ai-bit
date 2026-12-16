@@ -2291,7 +2291,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Has the native player buffer the opening seconds of the next video while
   /// this one finishes, as YouTube's player does, so autoplay and Next begin
-  /// at once instead of on a spinner (PATCHES.md #34). Android only, and the
+  /// at once instead of on a spinner (PATCHES.md #34). Android uses media3's
+  /// PreloadMediaSource, iOS a hidden muted AVPlayer holding the next item
+  /// (not the loopback playlists of a generated HLS, which are http). The
   /// player adopts the buffer only if the next load asks for the very same
   /// URL - anything else (a different pick, a quality change) discards it.
   ///
@@ -2300,7 +2302,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   /// downloaded file, and the screen off with the sound-only saver on - the
   /// next video then starts as sound only, from a different URL.
   Future<void> _preloadNext() async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
     final current = _current;
     final player = _player;
     if (current == null || player == null || _queue.isEmpty) return;

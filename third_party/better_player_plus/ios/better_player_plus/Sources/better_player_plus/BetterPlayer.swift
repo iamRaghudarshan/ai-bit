@@ -198,6 +198,15 @@ public class BetterPlayer: NSObject, FlutterPlatformView, FlutterStreamHandler, 
         if finalHeaders["dummy"] == nil {} // keep dictionary type stable
 
         let item: AVPlayerItem
+        // PATCH 34: the next video, already loading in the hidden player.
+        if !useCache, (certificateUrl ?? "").isEmpty, let ready = takePreload(url) {
+            NSLog("BetterPlayer: starting from the preloaded item")
+            if #available(iOS 10.0, *), overriddenDuration > 0 {
+                self.overriddenDuration = overriddenDuration
+            }
+            setDataSourcePlayerItem(ready, key: key)
+            return
+        }
         if useCache {
             let _cacheKey = cacheKey
             let _videoExt = videoExtension
@@ -802,8 +811,63 @@ public class BetterPlayer: NSObject, FlutterPlatformView, FlutterStreamHandler, 
         }
     }
 
+    // PATCH 34: the next video's item, loading in a hidden, muted, paused
+    // player so its playlists and first seconds are in hand before it is
+    // needed. An item belongs to one player at a time, so it is taken out of
+    // the hidden one before setDataSourceURL hands it to the real one.
+    private var preloadPlayer: AVPlayer?
+    private var preloadedItem: AVPlayerItem?
+    private var preloadedURL: String?
+
+    public func preloadNext(_ urlString: String?, headers: [String: Any]) {
+        releasePreload()
+        guard let s = urlString, let url = URL(string: s), url.scheme == "https" else { return }
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
+        // A few seconds is enough to start on; the full minute is restored
+        // when the item is adopted (setDataSourcePlayerItem).
+        item.preferredForwardBufferDuration = 8
+        // The same ceiling the current video plays under, so what is buffered
+        // is what will be shown.
+        if let current = player.currentItem {
+            item.preferredPeakBitRate = current.preferredPeakBitRate
+            if #available(iOS 11.0, *) {
+                item.preferredMaximumResolution = current.preferredMaximumResolution
+            }
+        }
+        let hidden = preloadPlayer ?? AVPlayer()
+        hidden.isMuted = true
+        // Never the one an AirPlay route picks up.
+        hidden.allowsExternalPlayback = false
+        hidden.replaceCurrentItem(with: item)
+        preloadPlayer = hidden
+        preloadedItem = item
+        preloadedURL = url.absoluteString
+    }
+
+    /// The preloaded item for [url], detached and handed over; nil otherwise.
+    private func takePreload(_ url: URL) -> AVPlayerItem? {
+        guard let item = preloadedItem, preloadedURL == url.absoluteString else {
+            releasePreload()
+            return nil
+        }
+        preloadPlayer?.replaceCurrentItem(with: nil)
+        preloadedItem = nil
+        preloadedURL = nil
+        return item.status == .failed ? nil : item
+    }
+
+    public func releasePreload() {
+        preloadPlayer?.replaceCurrentItem(with: nil)
+        preloadedItem?.asset.cancelLoading()
+        preloadedItem = nil
+        preloadedURL = nil
+    }
+
     public func dispose() {
         pause()
+        releasePreload()
+        preloadPlayer = nil
         disposeSansEventChannel()
         eventChannel?.setStreamHandler(nil)
         teardownInlinePipLayer()
