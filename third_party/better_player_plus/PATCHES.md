@@ -356,6 +356,18 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
    wants to play but is buffering, so a press while the next video loads pauses
    it. Reported as "when I press play on the neckband it gets stuck".
 
+34. Android: the next video is preloaded, as YouTube's player does.
+   `BetterPlayer.preloadNext` wraps the next URL's source in media3's
+   `PreloadMediaSource`, which uses this player's `LoadControl`, the bandwidth
+   meter singleton, and its own `DefaultTrackSelector` carrying the player's
+   parameters. A selector is `init`ed by one owner only, so it cannot be
+   shared. The source buffers about 8 s (`PRELOAD_TARGET_US`).
+   `setDataSource` adopts it when it is asked for the same URL with no cache,
+   DRM or clipping; any other source releases it. Reached through the
+   `preloadNext` method call and `VideoPlayerController.preloadNext` in
+   `video_player.dart`. AI BIT calls it in the last 30 s of a video and when
+   the end-screen countdown starts (`_preloadNext`).
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a

@@ -68,6 +68,10 @@ import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.preload.PreloadException
+import androidx.media3.exoplayer.source.preload.PreloadMediaSource
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.io.File
 import java.lang.Exception
 import java.lang.IllegalStateException
@@ -225,6 +229,21 @@ internal class BetterPlayer(
                 getDataSourceFactory(userAgent, headers)
             )
         }
+        // PATCH 34: the next video, already buffered while this one played.
+        val ready = takePreload(dataSource)
+        if (ready != null &&
+            !useCache &&
+            overriddenDuration == 0L &&
+            licenseUrl.isNullOrEmpty() &&
+            clearKey.isNullOrEmpty()
+        ) {
+            Log.d(TAG, "Starting from the preloaded source")
+            exoPlayer?.setMediaSource(ready)
+            exoPlayer?.prepare()
+            result.success(null)
+            return
+        }
+        ready?.releasePreloadMediaSource()
         val mediaSource = buildMediaSource(uri, dataSourceFactory, formatHint, cacheKey, context)
         if (overriddenDuration != 0L) {
             val clippingMediaSource = ClippingMediaSource.Builder(mediaSource)
@@ -237,6 +256,108 @@ internal class BetterPlayer(
         }
         exoPlayer?.prepare()
         result.success(null)
+    }
+
+    // PATCH 34: buffer the opening of the next video while this one plays, as
+    // YouTube's own player does, so autoplay and Next start without a spinner.
+    //
+    // A PreloadMediaSource prepares the source, selects tracks and loads its
+    // first seconds with this player's load control and an identical track
+    // selector; handed to setMediaSource, its period is adopted as it stands
+    // instead of being fetched again. Only one is kept, and only for the URL
+    // the app said comes next — any other source releases it.
+    private var preloadedUri: String? = null
+    private var preloaded: PreloadMediaSource? = null
+    private var preloadSelector: DefaultTrackSelector? = null
+
+    fun preloadNext(
+        context: Context,
+        dataSource: String,
+        formatHint: String?,
+        headers: Map<String, String>?
+    ) {
+        val player = exoPlayer ?: return
+        if (dataSource == preloadedUri) return
+        releasePreload()
+        val uri = dataSource.toUri()
+        if (!isHTTP(uri)) return
+        try {
+            val bandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(context)
+            // Its own selector, as media3's preload manager uses: init() binds a
+            // selector to one owner, and the player already owns its own. It
+            // carries the player's constraints (the chosen quality, audio mode's
+            // smallest picture), so the tracks it buffers are the ones the
+            // player will want and the preloaded period can be adopted whole.
+            val selector = preloadSelector ?: DefaultTrackSelector(context).also {
+                it.init({}, bandwidthMeter)
+                preloadSelector = it
+            }
+            selector.setParameters(trackSelector.parameters)
+            val capabilities = Array(player.rendererCount) { player.getRenderer(it).capabilities }
+            val control = object : PreloadMediaSource.PreloadControl {
+                override fun onSourcePrepared(source: PreloadMediaSource): Boolean = true
+
+                override fun onTracksSelected(source: PreloadMediaSource): Boolean = true
+
+                override fun onContinueLoadingRequested(
+                    source: PreloadMediaSource,
+                    bufferedPositionUs: Long
+                ): Boolean = bufferedPositionUs < PRELOAD_TARGET_US
+
+                override fun onUsedByPlayer(source: PreloadMediaSource) {}
+
+                override fun onPreloadError(error: PreloadException, source: PreloadMediaSource) {
+                    Log.w(TAG, "Preload failed: $error")
+                    // Called on the playback thread; the fields are the main
+                    // thread's. A failed preload is simply dropped, and the
+                    // next video then loads the ordinary way.
+                    Handler(Looper.getMainLooper()).post {
+                        if (preloaded === source) releasePreload()
+                    }
+                }
+            }
+            val factory = getDataSourceFactory(getUserAgent(headers), headers)
+            val inner = buildMediaSource(uri, factory, formatHint, null, context)
+            val source = PreloadMediaSource.Factory(
+                DefaultMediaSourceFactory(context),
+                control,
+                selector,
+                bandwidthMeter,
+                capabilities,
+                loadControl,
+                player.playbackLooper
+            ).createMediaSource(inner)
+            preloaded = source
+            preloadedUri = dataSource
+            source.preload(0)
+            Log.d(TAG, "Preloading the next video")
+        } catch (e: Exception) {
+            Log.w(TAG, "Preload not started: $e")
+            releasePreload()
+        }
+    }
+
+    /** The preloaded source for [dataSource], handed over; null otherwise. */
+    private fun takePreload(dataSource: String?): PreloadMediaSource? {
+        val source = preloaded ?: return null
+        if (dataSource == null || dataSource != preloadedUri) {
+            releasePreload()
+            return null
+        }
+        preloaded = null
+        preloadedUri = null
+        return source
+    }
+
+    fun releasePreload() {
+        val source = preloaded
+        preloaded = null
+        preloadedUri = null
+        try {
+            source?.releasePreloadMediaSource()
+        } catch (e: Exception) {
+            Log.w(TAG, "Preload not released: $e")
+        }
     }
 
     fun setupPlayerNotification(
@@ -974,6 +1095,9 @@ internal class BetterPlayer(
         externalSurface = null
         disposeMediaSession()
         disposeRemoteNotifications()
+        releasePreload()
+        preloadSelector?.release()
+        preloadSelector = null
         if (isInitialized) {
             exoPlayer?.stop()
         }
@@ -999,6 +1123,12 @@ internal class BetterPlayer(
 
     companion object {
         private const val TAG = "BetterPlayer"
+
+        // PATCH 34: how far ahead the next video is buffered. Enough to start
+        // and play on while the rest arrives (the player starts at 1 s); about
+        // 1-2 MB at the qualities a phone streams, so a preload the viewer
+        // never uses costs little.
+        private const val PRELOAD_TARGET_US = 8_000_000L
         private const val FORMAT_SS = "ss"
         private const val FORMAT_DASH = "dash"
         private const val FORMAT_HLS = "hls"

@@ -1479,7 +1479,12 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
 
   String _preferredUrl(PlaybackSources sources) {
     if (_isOffline) return sources.url;
+    return _streamUrlFor(sources);
+  }
 
+  /// The URL a streamed video plays from, given the current settings. Split
+  /// out so the next video's preload asks for exactly the URL its load will.
+  String _streamUrlFor(PlaybackSources sources) {
     // Audio mode never picks its own URL.
     //
     // It plays exactly what video mode plays and covers the picture, dropping
@@ -2275,6 +2280,63 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     _warmNext();
   }
 
+  /// Which "this video > next video" pair the native player was last asked
+  /// to preload, so the position listener asks once rather than every tick.
+  String? _preloadKey;
+
+  /// How close to the end the next video starts buffering. By then the
+  /// current one is buffered to its end (the player reads 60 s ahead), so the
+  /// two downloads do not compete.
+  static const _preloadLead = Duration(seconds: 30);
+
+  /// Has the native player buffer the opening seconds of the next video while
+  /// this one finishes, as YouTube's player does, so autoplay and Next begin
+  /// at once instead of on a spinner (PATCHES.md #34). Android only, and the
+  /// player adopts the buffer only if the next load asks for the very same
+  /// URL - anything else (a different pick, a quality change) discards it.
+  ///
+  /// Skipped where the load would not use it, or where the data matters
+  /// more: data saver, live, Shorts (which have their own standby player), a
+  /// downloaded file, and the screen off with the sound-only saver on - the
+  /// next video then starts as sound only, from a different URL.
+  Future<void> _preloadNext() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    final current = _current;
+    final player = _player;
+    if (current == null || player == null || _queue.isEmpty) return;
+    final next = _queue.first;
+    final key = '${current.id}>${next.id}';
+    if (_preloadKey == key) return;
+    _preloadKey = key;
+    if (next.isLive || next.isShort || _shortsSurface || _config.dataSaver) {
+      return;
+    }
+    if (!_foreground && _config.audioOnlyWhenLocked) return;
+    try {
+      if (await _offlineFile(next.id) != null) return;
+      final sources =
+          await _repo.resolve(next.id).timeout(const Duration(seconds: 10));
+      // Moved on, or the queue changed, while it resolved.
+      if (_current?.id != current.id ||
+          _queue.isEmpty ||
+          _queue.first.id != next.id ||
+          !identical(_player, player)) {
+        return;
+      }
+      if (sources.videoUnavailable || sources.isLive) return;
+      final url = _streamUrlFor(sources);
+      if (!url.startsWith('https://')) return;
+      await player.videoPlayerController?.preloadNext(
+        url,
+        formatHint: sources.isHls ? 'hls' : (sources.isDash ? 'dash' : null),
+        headers: _streamHeaders,
+      );
+      debugPrint('AI BIT start: ${next.id} preloading behind ${current.id}');
+    } catch (e) {
+      debugPrint('AI BIT: next video not preloaded - $e');
+    }
+  }
+
   /// Resolves the head of the queue ahead of time, so autoplay and the Next
   /// button start from a cached stream instead of a fresh player request.
   /// Shorts already warm their neighbours from the Shorts page.
@@ -2723,6 +2785,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       // The countdown is time the next stream can spend resolving, so that
       // "Play now" and the end of the count start from a cached stream.
       _warmNext();
+      unawaited(_preloadNext());
       _countdown = kAutoplayCountdownSeconds;
       _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         _countdown--;
@@ -3557,6 +3620,13 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     _applySponsorSkip();
+
+    if (_playing &&
+        _queue.isNotEmpty &&
+        _duration > Duration.zero &&
+        _duration - _position <= _preloadLead) {
+      unawaited(_preloadNext());
+    }
 
     // Re-asserted from the position listener rather than only on transitions,
     // which is what makes the wakelock self-healing: it fires several times a

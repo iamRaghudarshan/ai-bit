@@ -264,6 +264,22 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
                 result.success(null)
             }
 
+            // PATCH 34: buffer the next video's opening behind this one.
+            PRELOAD_NEXT_METHOD -> {
+                val uri = call.argument<String?>(URI_PARAMETER)
+                if (uri.isNullOrEmpty()) {
+                    player.releasePreload()
+                } else {
+                    player.preloadNext(
+                        flutterState!!.applicationContext,
+                        uri,
+                        call.argument<String?>(FORMAT_HINT_PARAMETER),
+                        call.argument<Map<String, String>?>(HEADERS_PARAMETER)
+                    )
+                }
+                result.success(null)
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -640,6 +656,7 @@ class BetterPlayerPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         private const val CLEAR_CACHE_METHOD = "clearCache"
         private const val DISPOSE_METHOD = "dispose"
         private const val PRE_CACHE_METHOD = "preCache"
+        private const val PRELOAD_NEXT_METHOD = "preloadNext"
         private const val STOP_PRE_CACHE_METHOD = "stopPreCache"
     }
 }

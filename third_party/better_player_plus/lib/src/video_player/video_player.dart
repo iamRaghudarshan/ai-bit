@@ -634,6 +634,26 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
     _videoPlayerPlatform.setMixWithOthers(_textureId, mixWithOthers);
   }
 
+  /// PATCH 34 (Android): has this player buffer the opening of [uri] — the
+  /// video that plays next — and start from that buffer when a data source
+  /// with the same URL is set. Null clears it. A no-op elsewhere.
+  Future<void> preloadNext(
+    String? uri, {
+    String? formatHint,
+    Map<String, String>? headers,
+  }) async {
+    if (!Platform.isAndroid || _textureId == null || _isDisposed) return;
+    await const MethodChannel('better_player_channel').invokeMethod<void>(
+      'preloadNext',
+      <String, dynamic>{
+        'textureId': _textureId,
+        'uri': uri,
+        'formatHint': formatHint,
+        'headers': headers,
+      },
+    );
+  }
+
   static Future<void> clearCache() => _videoPlayerPlatform.clearCache();
 
   static Future<void> preCache(DataSource dataSource, int preCacheSize) =>
