@@ -407,7 +407,16 @@ internal class BetterPlayer(
 
         refreshHandler = Handler(Looper.getMainLooper())
         refreshRunnable = Runnable {
-            val playbackState: PlaybackStateCompat = if (exoPlayer?.isPlaying == true) {
+            // PATCH 33: "meant to be playing", not "frames moving". While the
+            // next video buffers, isPlaying is false, so a headset press read
+            // the session as paused and sent play — the press that should have
+            // paused did nothing.
+            val wantsToPlay = exoPlayer?.let {
+                it.isPlaying || (it.playWhenReady &&
+                    it.playbackState != Player.STATE_ENDED &&
+                    it.playbackState != Player.STATE_IDLE)
+            } ?: false
+            val playbackState: PlaybackStateCompat = if (wantsToPlay) {
                 PlaybackStateCompat.Builder()
                     .setActions(MEDIA_SESSION_ACTIONS)
                     .setState(PlaybackStateCompat.STATE_PLAYING, position, 1.0f)
@@ -752,10 +761,42 @@ internal class BetterPlayer(
                 PendingIntent.FLAG_IMMUTABLE
             )
             val mediaSession = MediaSessionCompat(context, TAG, null, pendingIntent)
+            // PATCH 33: headset, neckband and car buttons. Android hands a
+            // Bluetooth play/pause/next press to the active media session, and
+            // this callback handled only seeking — the base class's onPlay,
+            // onPause and onSkipTo* do nothing, so the buttons were dead (and
+            // the actions were not even advertised, so the compat key handler
+            // refused them before reaching the callback). A play on a finished
+            // video is reported as "next": the app owns the queue and decides
+            // whether that means autoplay or a replay.
             mediaSession.setCallback(object : MediaSessionCompat.Callback() {
                 override fun onSeekTo(pos: Long) {
                     sendSeekToEvent(pos)
                     super.onSeekTo(pos)
+                }
+
+                override fun onPlay() {
+                    if (exoPlayer?.playbackState == Player.STATE_ENDED) {
+                        reportRemote("skipToNext")
+                    } else {
+                        play()
+                    }
+                }
+
+                override fun onPause() {
+                    pause()
+                }
+
+                override fun onStop() {
+                    pause()
+                }
+
+                override fun onSkipToNext() {
+                    reportRemote("skipToNext")
+                }
+
+                override fun onSkipToPrevious() {
+                    reportRemote("skipToPrevious")
                 }
             })
             mediaSession.isActive = true
@@ -766,6 +807,12 @@ internal class BetterPlayer(
         }
         return null
 
+    }
+
+    private fun reportRemote(name: String) {
+        val event: MutableMap<String, Any> = HashMap()
+        event["event"] = name
+        eventSink.success(event)
     }
 
     fun onPictureInPictureStatusChanged(inPip: Boolean) {
@@ -965,7 +1012,13 @@ internal class BetterPlayer(
         private const val MEDIA_SESSION_ACTIONS =
             PlaybackStateCompat.ACTION_SEEK_TO or
                 PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                // PATCH 33: without these the session's key handler drops a
+                // headset's play/pause press before it reaches the callback.
+                PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_STOP
 
         //Clear cache without accessing BetterPlayerCache.
         fun clearCache(context: Context?, result: MethodChannel.Result) {

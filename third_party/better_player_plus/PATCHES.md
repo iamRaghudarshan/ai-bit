@@ -346,6 +346,16 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
    been downloaded. Reported as "on iPhone data is consuming more even when
    the screen is off". Sixty seconds is the Android `maxBufferMs`.
 
+33. Android `BetterPlayer.kt`: the media session now handles headset, neckband
+   and car buttons. Its callback only overrode `onSeekTo`, so `onPlay`,
+   `onPause` and `onSkipTo*` were the base class's no-ops. The play and pause
+   actions were also missing from `MEDIA_SESSION_ACTIONS`, so the compat key
+   handler dropped the press before the callback saw it. A Bluetooth play/pause
+   did nothing. Play on an ended video is reported as `skipToNext` and the app
+   decides what that means. The session state reads PLAYING while the player
+   wants to play but is buffering, so a press while the next video loads pauses
+   it. Reported as "when I press play on the neckband it gets stuck".
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a

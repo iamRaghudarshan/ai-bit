@@ -8,7 +8,10 @@ import '../../data/models.dart';
 /// How long the end-screen countdown runs. `PlaybackController` starts its
 /// timer at this same value (`_startEndScreen`); the ring's fraction is read
 /// against it, so the two must agree or the ring would start part-empty.
-const kAutoplayCountdownSeconds = 10;
+///
+/// Five, not ten. Ten seconds of countdown before the next video even starts
+/// loading was reported as "the next video takes time to load".
+const kAutoplayCountdownSeconds = 5;
 
 /// What YouTube shows over the last frame.
 ///

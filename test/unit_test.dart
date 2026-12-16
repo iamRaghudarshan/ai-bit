@@ -948,6 +948,41 @@ Some blurb about the video.
     });
   });
 
+  group('PlaybackController.finishStranded: autoplay must not stick', () {
+    const len = Duration(minutes: 4);
+    bool stranded({
+      bool playing = false,
+      bool busy = false,
+      Duration position = len,
+      Duration duration = len,
+    }) =>
+        PlaybackController.finishStranded(
+          playing: playing,
+          busy: busy,
+          position: position,
+          duration: duration,
+        );
+
+    test('a stopped video at its end is stranded', () {
+      expect(stranded(), isTrue);
+      expect(stranded(position: len - const Duration(seconds: 1)), isTrue);
+    });
+
+    test('playing, or anything of ours in progress, is not', () {
+      expect(stranded(playing: true), isFalse);
+      expect(stranded(busy: true), isFalse);
+    });
+
+    test('a pause in the middle is not an ending', () {
+      expect(stranded(position: const Duration(minutes: 2)), isFalse);
+      expect(stranded(position: len - const Duration(seconds: 3)), isFalse);
+    });
+
+    test('an unknown length never counts', () {
+      expect(stranded(duration: Duration.zero), isFalse);
+    });
+  });
+
   group('PlaybackController.isGenuineFinish', () {
     bool finish(Duration position, Duration duration) =>
         PlaybackController.isGenuineFinish(

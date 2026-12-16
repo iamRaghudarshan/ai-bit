@@ -884,8 +884,11 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     if (_soundOnlyEligible &&
         url.startsWith('https://') &&
         !await _remote.airPlayActive()) {
+      // Bounded tightly: this sits in front of the next video's first sound,
+      // and with the screen off a slow fetch here is heard as silence. Not
+      // ready in 3 s, the video starts in full instead.
       final local = await _openSoundOnly(url, hls: sources.isHls)
-          .timeout(const Duration(seconds: 6), onTimeout: () => null);
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
       if (local != null && _soundOnlyEligible && _current?.id == video.id) {
         _soundOnlyOriginal = url;
         _soundOnlyActive = true;
@@ -2008,6 +2011,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       _progressAt = now;
       _progressPosition = value?.position ?? Duration.zero;
     }
+    _checkStrandedFinish(video, value);
     final loadingSince = _loadingSince;
     final why = recoveryNeeded(
       online: _network?.isOnline ?? true,
@@ -2022,6 +2026,70 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     if (last != null && now.difference(last) < _recoveryGap) return;
     _recoveryAttempts++;
     unawaited(_autoRecover(video, why));
+  }
+
+  /// When the video was first seen sitting on its end with nothing after it.
+  DateTime? _strandedSince;
+
+  /// Set once the net has acted for this ending, so a viewer who closes the
+  /// end screen is not shown it again five seconds later. Cleared when the
+  /// position leaves the end or the video changes.
+  String? _strandedHandledFor;
+
+  /// The net under autoplay. Every path from "the video ran out" to "the next
+  /// one starts" hangs on one `finished` event, and several guards drop it on
+  /// purpose: a quality switch, a sound-only swap or an HD rebuild finishing
+  /// near the end each tear a source down, and the dying player's ending looks
+  /// just like a real one. When a real ending is dropped too, the video sits
+  /// on its last frame — "autoplay got stuck". Seen on two checks in a row
+  /// (5 s apart, so the ordinary event always wins the race), it is handled
+  /// as the finish it was.
+  void _checkStrandedFinish(VideoBrief video, VideoPlayerValue? value) {
+    final now = DateTime.now();
+    final stranded = finishStranded(
+      playing: value?.isPlaying ?? false,
+      busy: value == null ||
+          video.isShort ||
+          _loading ||
+          _awaitingSource ||
+          _endScreen ||
+          _countdownTimer != null ||
+          _switchingQuality ||
+          _error != null,
+      position: _position,
+      duration: _duration,
+    );
+    if (!stranded) {
+      _strandedSince = null;
+      if (!_endScreen) _strandedHandledFor = null;
+      return;
+    }
+    if (_strandedHandledFor == video.id) return;
+    final since = _strandedSince;
+    if (since == null) {
+      _strandedSince = now;
+      return;
+    }
+    if (now.difference(since) < const Duration(seconds: 4)) return;
+    _strandedSince = null;
+    _strandedHandledFor = video.id;
+    debugPrint('AI BIT: ${video.id} ended with no finish event - '
+        'carrying on to what comes next');
+    _persistPosition(force: true);
+    unawaited(_onFinished());
+  }
+
+  /// Whether a video is parked on its end with nothing handling it: not
+  /// playing, nothing of ours in progress, and within 1.5 s of a known
+  /// duration. Pure so the rule is tested.
+  static bool finishStranded({
+    required bool playing,
+    required bool busy,
+    required Duration position,
+    required Duration duration,
+  }) {
+    if (playing || busy || duration <= Duration.zero) return false;
+    return position >= duration - const Duration(milliseconds: 1500);
   }
 
   Future<void> _autoRecover(VideoBrief video, String why) async {
@@ -2304,8 +2372,33 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasNext => _queue.isNotEmpty;
   bool get hasPrevious => _playHistory.isNotEmpty;
 
+  /// Next from outside the app: the notification, the lock screen, or a
+  /// headset button — including play pressed on a video that has ended.
+  /// With nothing queued yet it waits for the suggestions rather than
+  /// ignoring the press, and a finished video with nothing after it plays
+  /// again, so the button always does something.
+  Future<void> _remoteNext() async {
+    if (hasNext) return playNext();
+    final current = _current;
+    if (current == null) return;
+    if (_config.autoplayNext &&
+        await _fillQueueIfEmpty(current) &&
+        _current?.id == current.id) {
+      return playNext();
+    }
+    if (_current?.id != current.id) return;
+    if (_duration > Duration.zero &&
+        _position >= _duration - const Duration(seconds: 1)) {
+      await togglePlayPause();
+    }
+  }
+
   Future<void> playNext() async {
     if (_queue.isEmpty) return;
+    // A press of Next during the countdown: stop the countdown first, or it
+    // fires a second playNext a moment later and skips one video further.
+    _cancelCountdown();
+    _endScreen = false;
     final next = _queue.removeAt(0);
     if (!_queueIsSuggested) {
       await play(next, upNext: _queue.toList());
@@ -2627,6 +2720,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (_config.autoplayNext && hasNext) {
+      // The countdown is time the next stream can spend resolving, so that
+      // "Play now" and the end of the count start from a cached stream.
+      _warmNext();
       _countdown = kAutoplayCountdownSeconds;
       _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         _countdown--;
@@ -3409,8 +3505,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       // Android's notification and lock-screen skip buttons, delivered by the
       // vendored plugin. iOS routes the same taps through AppDelegate's
       // MPRemoteCommandCenter handlers instead.
+      // Also a headset's play pressed on a finished video (PATCHES.md #33).
       case BetterPlayerEventType.skipToNext:
-        unawaited(playNext());
+        unawaited(_remoteNext());
       case BetterPlayerEventType.skipToPrevious:
         unawaited(playPrevious());
       // The ladder is parsed by the time the player initialises, so this
