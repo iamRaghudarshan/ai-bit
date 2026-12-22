@@ -364,7 +364,16 @@ playback crash, lock-screen media session) were found exactly this way.
 
 ### Download website and in-app updates
 
-> **22 December 2026: AI BIT's address is `aibit.srpmshop.online`, and from now on safenesthub.in is independent of AI BIT** (owner's instruction). Publish, verify and write manifest URLs against the new host only. safenesthub.in still serves the same `dist/` files solely because installs up to build 190 poll it; ask before removing them.
+> **22 December 2026: AI BIT is fully separate from SafeNest / safenesthub.in** (owner's
+> instruction: "don't depend on safenesthub"). Its own server is `D:/AI BIT host/serve.py`
+> (127.0.0.1:8095, serves only `ai-bit*`/`aibit*` from `D:/AI BIT host/files`, Range supported,
+> started at logon by `aibit-host.vbs` in the Startup folder). Every AI BIT file was MOVED out of
+> SafeNest's `dist/` into `D:/AI BIT host/archive`. **To publish now:** copy the APK and write
+> `ai-bit-latest.json` into `D:/AI BIT host/files`; verify via `https://aibit.srpmshop.online`.
+> That hostname is a rule on the `aitrack` Cloudflare tunnel and must point at
+> `http://127.0.0.1:8095` (owner changes it in the dashboard; no CF API token on this machine).
+> Installs at build 190 or below poll safenesthub.in and can no longer update by themselves —
+> accepted by the owner; give them the APK by hand. The text below about `dist/` is history.
 
 > **7 December 2026: `safenesthub.in` was SUSPENDED by its registrar** (lifted
 > the same morning once the owner verified; if it recurs, this is the shape)
