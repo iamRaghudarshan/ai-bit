@@ -364,6 +364,8 @@ playback crash, lock-screen media session) were found exactly this way.
 
 ### Download website and in-app updates
 
+> **22 December 2026: AI BIT's address is `aibit.srpmshop.online`, and from now on safenesthub.in is independent of AI BIT** (owner's instruction). Publish, verify and write manifest URLs against the new host only. safenesthub.in still serves the same `dist/` files solely because installs up to build 190 poll it; ask before removing them.
+
 > **7 December 2026: `safenesthub.in` was SUSPENDED by its registrar** (lifted
 > the same morning once the owner verified; if it recurs, this is the shape)
 > (HostingRaja / OVI Hosting, "verification hold": the registrant email was
