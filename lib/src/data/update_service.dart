@@ -89,7 +89,7 @@ class UpdateService {
   /// manifest instead of the live one every install reads.
   static const manifestUrl = String.fromEnvironment(
     'AIBIT_UPDATE_URL',
-    defaultValue: 'https://safenesthub.in/ai-bit-latest.json',
+    defaultValue: 'https://aibit.srpmshop.online/ai-bit-latest.json',
   );
 
   Future<UpdateResult> check() async {
