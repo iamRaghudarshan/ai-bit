@@ -370,8 +370,11 @@ playback crash, lock-screen media session) were found exactly this way.
 > started at logon by `aibit-host.vbs` in the Startup folder). Every AI BIT file was MOVED out of
 > SafeNest's `dist/` into `D:/AI BIT host/archive`. **To publish now:** copy the APK and write
 > `ai-bit-latest.json` into `D:/AI BIT host/files`; verify via `https://aibit.srpmshop.online`.
-> That hostname is a rule on the `aitrack` Cloudflare tunnel and must point at
-> `http://127.0.0.1:8095` (owner changes it in the dashboard; no CF API token on this machine).
+> That hostname has its **own tunnel, `aibit`** (id 679550cc…34a4, locally managed): config,
+> credentials and the srpmshop.online origin cert are in `D:/AI BIT host/cloudflared/`, started at
+> logon by `aibit-tunnel.vbs` in the Startup folder, log `cloudflared/tunnel.log`. Always pass
+> `--config` and `--origincert` from that folder: without them cloudflared reads SafeNest's
+> `~/.cloudflared/config.yml` and `route dns` points the name at SafeNest's tunnel (it did once).
 > Installs at build 190 or below poll safenesthub.in and can no longer update by themselves —
 > accepted by the owner; give them the APK by hand. The text below about `dist/` is history.
 
