@@ -948,6 +948,44 @@ Some blurb about the video.
     });
   });
 
+  group('PlaybackController.backgroundStartAction: a screen-off autoplay must get going', () {
+    BackgroundStartAction act({
+      int seconds = 12,
+      bool nudged = false,
+      bool foreground = false,
+      bool playing = false,
+      int positionMs = 0,
+      bool busy = false,
+    }) =>
+        PlaybackController.backgroundStartAction(
+          elapsed: Duration(seconds: seconds),
+          nudged: nudged,
+          foreground: foreground,
+          playing: playing,
+          position: Duration(milliseconds: positionMs),
+          busy: busy,
+        );
+
+    test('paused at the start for 10 s: press play, then start it again', () {
+      expect(act(), BackgroundStartAction.nudge);
+      expect(act(nudged: true), BackgroundStartAction.restart);
+    });
+
+    test('gives it 10 s before doing anything', () {
+      expect(act(seconds: 5), BackgroundStartAction.wait);
+    });
+
+    test('playing or loading is left to the other checks', () {
+      expect(act(playing: true), BackgroundStartAction.wait);
+      expect(act(busy: true), BackgroundStartAction.wait);
+    });
+
+    test('done once it plays past 3 s or the screen is on', () {
+      expect(act(positionMs: 3500), BackgroundStartAction.done);
+      expect(act(foreground: true), BackgroundStartAction.done);
+    });
+  });
+
   group('PlaybackController.finishStranded: autoplay must not stick', () {
     const len = Duration(minutes: 4);
     bool stranded({

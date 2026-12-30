@@ -2018,6 +2018,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       _progressPosition = value?.position ?? Duration.zero;
     }
     _checkStrandedFinish(video, value);
+    _checkBackgroundStart(video, value);
     final loadingSince = _loadingSince;
     final why = recoveryNeeded(
       online: _network?.isOnline ?? true,
@@ -2032,6 +2033,72 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     if (last != null && now.difference(last) < _recoveryGap) return;
     _recoveryAttempts++;
     unawaited(_autoRecover(video, why));
+  }
+
+  /// A video autoplay started while the screen was off, until it gets going.
+  String? _bgStartFor;
+  DateTime? _bgStartAt;
+  bool _bgStartNudged = false;
+
+  void _markBackgroundStart(String videoId) {
+    _bgStartFor = videoId;
+    _bgStartAt = DateTime.now();
+    _bgStartNudged = false;
+  }
+
+  /// The net under a screen-off autoplay start. The other checks catch a
+  /// video that is loading too long or frozen while buffering; a next video
+  /// that loaded and then sat PAUSED on its first second - an audio focus
+  /// hiccup, a play() lost in the source swap - was caught by nothing, and
+  /// with the screen off nobody sees it: "it stops the next video sometimes".
+  void _checkBackgroundStart(VideoBrief video, VideoPlayerValue? value) {
+    final since = _bgStartAt;
+    if (since == null || _bgStartFor != video.id) return;
+    final action = backgroundStartAction(
+      elapsed: DateTime.now().difference(since),
+      nudged: _bgStartNudged,
+      foreground: _foreground,
+      playing: value?.isPlaying ?? false,
+      position: _position,
+      busy: value == null || _loading || _autoRecovering || _error != null,
+    );
+    switch (action) {
+      case BackgroundStartAction.done:
+        _bgStartAt = null;
+      case BackgroundStartAction.nudge:
+        _bgStartNudged = true;
+        _bgStartAt = DateTime.now();
+        debugPrint('AI BIT net: ${video.id} autoplayed but not playing - play again');
+        unawaited(_player?.play());
+      case BackgroundStartAction.restart:
+        _bgStartAt = null;
+        _recoveryAttempts++;
+        unawaited(_autoRecover(video, 'never started after autoplay'));
+      case BackgroundStartAction.wait:
+        break;
+    }
+  }
+
+  /// What to do about a screen-off autoplay start, pure so it is tested.
+  /// Done once it has played past 3 s or the app is on screen (the viewer
+  /// can see it); after 10 s still not playing, press play once; 10 s after
+  /// that, start it again from scratch.
+  static BackgroundStartAction backgroundStartAction({
+    required Duration elapsed,
+    required bool nudged,
+    required bool foreground,
+    required bool playing,
+    required Duration position,
+    required bool busy,
+  }) {
+    if (foreground || position > const Duration(seconds: 3)) {
+      return BackgroundStartAction.done;
+    }
+    // Loading and errors have their own watchdog; buffering has the stall
+    // check. Only "paused at the start" is left to this one.
+    if (busy || playing) return BackgroundStartAction.wait;
+    if (elapsed < const Duration(seconds: 10)) return BackgroundStartAction.wait;
+    return nudged ? BackgroundStartAction.restart : BackgroundStartAction.nudge;
   }
 
   /// When the video was first seen sitting on its end with nothing after it.
@@ -2104,6 +2171,16 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     debugPrint('AI BIT net: ${video.id} $why - starting it again at '
         '$_position (try $_recoveryAttempts)');
     try {
+      // A stall on the screen-off sound-only copy is not an error, so it
+      // never reached _recoverFromFailure's "refused" mark — and the restart
+      // built the same copy again and stalled the same way, until the tries
+      // ran out and the next video simply sat there. Restart on the full
+      // stream instead.
+      if (_soundOnlyActive) {
+        _soundOnlyRefused = video.id;
+        _noteSoundOnly('The sound-only copy stalled, so the full video '
+            'plays instead ($why).');
+      }
       // Fresh URLs: the cached ones may be exactly what stopped working.
       _repo.forget(video.id);
       // And the player's own one retry is available again afterwards.
@@ -2527,6 +2604,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     _cancelCountdown();
     _endScreen = false;
     final next = _queue.removeAt(0);
+    if (!_foreground) _markBackgroundStart(next.id);
     if (!_queueIsSuggested) {
       await play(next, upNext: _queue.toList());
       return;
@@ -3959,3 +4037,6 @@ class PlaylistContext {
   final String? owner;
   final List<VideoBrief> items;
 }
+
+/// See [PlaybackController.backgroundStartAction].
+enum BackgroundStartAction { wait, nudge, restart, done }

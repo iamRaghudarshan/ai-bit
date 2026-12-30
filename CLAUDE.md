@@ -1328,6 +1328,12 @@ hold starts in the last 30 s of a backgrounded video (which also fills an
 empty queue then), is time-limited natively (3 min), and is released once the
 next video is playing; a finish with nothing queued retries three times
 under it. PATCHES #36 stops the service leaking a lock per video.
+Two nets after the switch: a screen-off autoplay start that sits PAUSED
+near 0 s for 10 s gets play() once, then a restart
+(`backgroundStartAction`, tested) — the old watchdog only knew loading and
+buffering; and an automatic restart while the sound-only copy is active
+marks the video refused, so the retry plays the full stream instead of
+stalling on the same copy.
 
 **Autoplay with the screen off needs the player to hold the device awake.**
 The vendored ExoPlayer was built with no wake mode, so between one video
