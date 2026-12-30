@@ -1310,6 +1310,25 @@ talk it is another TED talk, where the first related row can be anything
 popular. `tool/check_autoplay_chain.dart` walks six hops to show it.
 "Play next" now queues after the current video instead of playing at once.
 
+**Up next never repeats a song in another upload** (`titleCore` /
+`sameTitle` / `isVariantTitle` in `recommender.dart`, tested).
+`check_autoplay_chain.dart` showed YouTube's anonymous autoplay walking
+Official Video → 7-minute version → Extended Mix of one song, because only
+ids were compared. The same song as the one playing sinks 8 places, one from
+earlier in the sitting 5; a remix/extended/compilation after an original 1.5;
+a 20-minute-plus video after a short song 1. The probe prints whether the app
+agrees with YouTube's own pick (`autoplayPickFor`) at each hop.
+
+**Between two videos with the screen off, the app holds the phone awake
+itself** (`keep_awake.dart`, `ai.bit/awake` in `MainActivity` and
+`AppDelegate`). The player's lock drops at the end of a video and the media
+service's expired ten minutes into each video, so after long videos a dark
+phone slept through the next video's fetch — "autoplay sometimes stops". The
+hold starts in the last 30 s of a backgrounded video (which also fills an
+empty queue then), is time-limited natively (3 min), and is released once the
+next video is playing; a finish with nothing queued retries three times
+under it. PATCHES #36 stops the service leaking a lock per video.
+
 **Autoplay with the screen off needs the player to hold the device awake.**
 The vendored ExoPlayer was built with no wake mode, so between one video
 ending and the next one's first buffered frame — a resolve, a manifest, a few

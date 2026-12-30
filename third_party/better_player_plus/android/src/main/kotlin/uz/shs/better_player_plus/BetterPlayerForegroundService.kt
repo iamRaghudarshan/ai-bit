@@ -183,6 +183,7 @@ class BetterPlayerForegroundService : Service() {
     }
 
     private fun acquireWifiLock() {
+        releaseWifiLock() // PATCH 36: same leak as the wake lock.
         try {
             val wifiManager =
                 applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -212,6 +213,10 @@ class BetterPlayerForegroundService : Service() {
     }
 
     private fun acquireWakeLock() {
+        // PATCH 36: onStartCommand runs once per video, and each run made a
+        // new lock and dropped the field's reference to the old one, which
+        // then stayed held until its own ten-minute timeout. Release first.
+        releaseWakeLock()
         try {
             val powerManager =
                 applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager

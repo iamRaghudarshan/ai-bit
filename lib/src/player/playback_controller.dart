@@ -27,6 +27,7 @@ import '../data/sponsorblock_client.dart';
 import '../data/yt_repository.dart';
 import '../ui/widgets/end_screen.dart' show kAutoplayCountdownSeconds;
 import '../ui/widgets/video_controls.dart';
+import 'keep_awake.dart';
 import 'remote_commands.dart';
 
 /// Owns the one and only video player for the whole app.
@@ -2289,6 +2290,68 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   /// two downloads do not compete.
   static const _preloadLead = Duration(seconds: 30);
 
+  /// Holds the phone awake across the end of a video while the screen is off;
+  /// see [KeepAwake] for why autoplay needed it.
+  final KeepAwake _awake = KeepAwake();
+  String? _awakeFor;
+
+  /// Called on every position tick. Takes the hold in the last
+  /// [_preloadLead] of a video played in the background with autoplay on —
+  /// and makes sure there IS a next video by then, rather than finding out at
+  /// the finish — and lets it go once a video is playing well clear of its
+  /// end again, where the player's own lock covers it.
+  void _syncKeepAwake() {
+    final video = _current;
+    if (video == null || _duration <= Duration.zero) return;
+    final remaining = _duration - _position;
+    final nearEnd = _playing &&
+        !_foreground &&
+        _config.autoplayNext &&
+        !video.isShort &&
+        !video.isLive &&
+        remaining <= _preloadLead;
+    if (nearEnd) {
+      if (_awakeFor != video.id) {
+        _awakeFor = video.id;
+        unawaited(_awake.hold());
+        if (_queue.isEmpty) unawaited(_fillQueueIfEmpty(video));
+      }
+      return;
+    }
+    if (_awake.isHeld &&
+        _playing &&
+        _position > const Duration(seconds: 3) &&
+        remaining > _preloadLead + const Duration(seconds: 10)) {
+      _releaseKeepAwake();
+    }
+  }
+
+  void _releaseKeepAwake() {
+    _awakeFor = null;
+    unawaited(_awake.release());
+  }
+
+  /// A video ended in the background with nothing queued — the suggestions
+  /// request failed or timed out, which a phone waking from sleep does. Try a
+  /// few more times, under the hold, before giving up; ending the night's
+  /// listening on one refused request is what was reported.
+  Future<void> _retryBackgroundAutoplay(VideoBrief finished) async {
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      await Future<void>.delayed(Duration(seconds: 4 * attempt));
+      if (_foreground || !_endScreen || _current?.id != finished.id) return;
+      final filled = await _fillQueueIfEmpty(finished);
+      if (_foreground || !_endScreen || _current?.id != finished.id) return;
+      if (filled && hasNext && _config.autoplayNext) {
+        _endScreen = false;
+        notifyListeners();
+        await playNext();
+        return;
+      }
+    }
+    debugPrint('AI BIT: autoplay gave up after ${finished.id} - no suggestions');
+    _releaseKeepAwake();
+  }
+
   /// Has the native player buffer the opening seconds of the next video while
   /// this one finishes, as YouTube's player does, so autoplay and Next begin
   /// at once instead of on a spinner (PATCHES.md #34). Android uses media3's
@@ -2667,6 +2730,10 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         // A last chance for an empty queue, so a fill that failed or was
         // still in flight at the start does not end the session here.
         final finished = _current;
+        // Covers a finish the last-30-seconds hold did not see coming (a
+        // seek to the end, a stranded finish), so the fill and the next
+        // stream below are fetched with the phone held awake.
+        if (!_foreground && _config.autoplayNext) unawaited(_awake.hold());
         if (_config.autoplayNext && !hasNext && finished != null) {
           await _fillQueueIfEmpty(finished);
           if (_current?.id != finished.id) return; // the user moved on
@@ -2782,6 +2849,14 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       unawaited(playNext());
       return;
+    }
+    final finished = _current;
+    if (!_foreground &&
+        _config.autoplayNext &&
+        finished != null &&
+        !finished.isShort) {
+      unawaited(_awake.hold());
+      unawaited(_retryBackgroundAutoplay(finished));
     }
     if (_config.autoplayNext && hasNext) {
       // The countdown is time the next stream can spend resolving, so that
@@ -3439,6 +3514,9 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         });
       case AppLifecycleState.resumed:
         _foreground = true;
+        // On screen again: the player's own lock and the visible UI take
+        // over, and nothing should be held on the app's behalf.
+        _releaseKeepAwake();
         if (_sessionAudioLeft) {
           // Back on the screen after listening away from it: the picture
           // returns, which is what turning the screen on is asking for.
@@ -3629,6 +3707,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
         _duration - _position <= _preloadLead) {
       unawaited(_preloadNext());
     }
+    _syncKeepAwake();
 
     // Re-asserted from the position listener rather than only on transitions,
     // which is what makes the wakelock self-healing: it fires several times a
@@ -3824,6 +3903,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _releaseKeepAwake();
     _watchdog?.cancel();
     _network?.removeListener(_onNetworkChanged);
     _soundOnlyTimer?.cancel();

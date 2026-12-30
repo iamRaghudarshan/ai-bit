@@ -47,6 +47,54 @@ class MainActivity : FlutterActivity() {
 
         /** Once per process; the Activity can be recreated. */
         var crashRecorderInstalled = false
+
+        /** The between-videos hold; per process, like the player. */
+        var awakeLock: android.os.PowerManager.WakeLock? = null
+        var awakeWifi: android.net.wifi.WifiManager.WifiLock? = null
+    }
+
+    private fun holdAwake(ms: Long) {
+        try {
+            val power = applicationContext
+                .getSystemService(POWER_SERVICE) as android.os.PowerManager
+            val lock = awakeLock ?: power.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK, "aibit:between_videos"
+            ).also {
+                it.setReferenceCounted(false)
+                awakeLock = it
+            }
+            // Re-acquiring a non-counted lock just restarts its timeout.
+            lock.acquire(ms)
+        } catch (e: Exception) {
+            Log.w(TAG, "wake lock not held", e)
+        }
+        try {
+            val wifi = applicationContext
+                .getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+            val lock = awakeWifi ?: wifi.createWifiLock(
+                android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                "aibit:between_videos"
+            ).also {
+                it.setReferenceCounted(false)
+                awakeWifi = it
+            }
+            if (!lock.isHeld) lock.acquire()
+        } catch (e: Exception) {
+            Log.w(TAG, "wifi lock not held", e)
+        }
+    }
+
+    private fun releaseAwake() {
+        try {
+            awakeLock?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            Log.w(TAG, "wake lock release", e)
+        }
+        try {
+            awakeWifi?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            Log.w(TAG, "wifi lock release", e)
+        }
     }
 
     private var channel: MethodChannel? = null
@@ -180,6 +228,33 @@ class MainActivity : FlutterActivity() {
                         val uid = android.os.Process.myUid()
                         // UNSUPPORTED (-1) on a device without the counter.
                         result.success(android.net.TrafficStats.getUidRxBytes(uid))
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Keeps the CPU and Wi-Fi up across the gap between two videos while
+        // the screen is off (KeepAwake in Dart). The player holds its own lock
+        // only while playing and drops it the instant a video ends; the
+        // foreground service's lock expires ten minutes after each video
+        // starts. With both gone, a dark phone slept through "fetch the next
+        // video's suggestions, resolve it, start it" - autoplay that stopped
+        // "sometimes", mostly after long videos. Always time-limited, so a
+        // missed release costs minutes, never a night's battery.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ai.bit/awake")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hold" -> {
+                        val ms = (call.argument<Number>("ms")?.toLong() ?: 120_000L)
+                            .coerceIn(1_000L, 600_000L)
+                        holdAwake(ms)
+                        result.success(null)
+                    }
+
+                    "release" -> {
+                        releaseAwake()
+                        result.success(null)
                     }
 
                     else -> result.notImplemented()

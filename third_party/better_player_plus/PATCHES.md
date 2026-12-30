@@ -393,6 +393,12 @@ Re-apply these when upgrading. Every patch is marked `PATCH:` in the source.
      `ForegroundServiceStartNotAllowedException`. Refused, the service stops
      instead of crashing the app.
 
+36. Android `BetterPlayerForegroundService.kt`: `acquireWakeLock` and
+   `acquireWifiLock` release the lock they already hold first. They run once
+   per video (`onStartCommand`), and each run used to make a new lock and
+   lose the old one, which stayed held until its own timeout. The app's
+   between-videos hold (`ai.bit/awake` in `MainActivity`) is separate.
+
 ## Housekeeping
 
 13. `analysis_options.yaml` included `package:analysis_lints`, which is not a

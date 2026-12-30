@@ -1392,6 +1392,70 @@ int _sampleBest(
   return head.first.index;
 }
 
+/// Words that name a VERSION of a title rather than what it is, dropped before
+/// two titles are compared: "Song (Official HD Video)", "Song (Extended Mix)"
+/// and "Artist - Song [4K Remaster]" are all the same song.
+const _versionWords = {
+  'official', 'video', 'music', 'audio', 'lyric', 'lyrics', 'hd', 'hq', '4k',
+  '8k', '1080p', '720p', 'remaster', 'remastered', 'version', 'full',
+  'extended', 'mix', 'remix', 'radio', 'edit', 'live', 'feat', 'ft', 'topic',
+  'visualizer', 'original', 'clip', 'mv', 'vevo', 'the', 'a', 'an', 'and',
+  'with', 'by', 'from', 'of', 'in', 'on',
+};
+
+final _bracketed = RegExp(r'[\(\[\{【].*?[\)\]\}】]');
+final _year = RegExp(r'^(19|20)\d\d$');
+final _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// What a title is ABOUT with its version noise removed — the song or the
+/// subject — as a set of words. Bracketed asides, years, "official video"
+/// words and an "Artist - " prefix naming [author] are dropped; episode and
+/// part numbers are kept, so "Part 1" and "Part 2" stay different.
+Set<String> titleCore(String title, {String author = ''}) {
+  final authorWords = {
+    for (final m in _word.allMatches(author.toLowerCase())) m[0]!,
+  }..remove('topic');
+  var text = title.toLowerCase().replaceAll(_bracketed, ' ');
+  // "Artist - Song": drop a leading segment that only names the uploader.
+  final parts = text.split(RegExp(r'\s[-–—|]\s'));
+  if (parts.length > 1 && authorWords.isNotEmpty) {
+    final kept = parts.where((part) {
+      final words = {for (final m in _word.allMatches(part)) m[0]!};
+      return words.isEmpty || !words.every(authorWords.contains);
+    }).toList();
+    if (kept.isNotEmpty) text = kept.join(' ');
+  }
+  return {
+    for (final m in _word.allMatches(text))
+      if (!_versionWords.contains(m[0]) && !_year.hasMatch(m[0]!)) m[0]!,
+  };
+}
+
+/// Whether two titles are the same song or the same video in another upload.
+///
+/// Equal cores match; otherwise the smaller core must have at least two words
+/// and sit wholly inside the larger ("easy lover" inside "philip bailey phil
+/// collins easy lover"). One word alone is not enough — "Holiday" is many
+/// different songs.
+bool sameTitle(Set<String> a, Set<String> b) {
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a.length == b.length && a.containsAll(b)) return true;
+  final small = a.length <= b.length ? a : b;
+  final large = identical(small, a) ? b : a;
+  return small.length >= 2 && large.containsAll(small);
+}
+
+final _variantPattern = RegExp(
+  r'\b(extended|remix|re-?mix|8d|slowed|reverb|nightcore|sped up|speed up|'
+  r'bass boosted|karaoke|instrumental|cover|reaction|mashup|non ?stop|'
+  r'jukebox|full album|best songs|greatest hits|compilation|playlist|'
+  r'\d+\s*hours?)\b',
+);
+
+/// A remix, extended cut, cover, reaction or long compilation — something
+/// a viewer of the original rarely wants autoplay to hand them next.
+bool isVariantTitle(String title) => _variantPattern.hasMatch(title.toLowerCase());
+
 /// Orders the "Up next" list for [current].
 ///
 /// YouTube says plainly what drives this surface — "our system uses the video
@@ -1439,6 +1503,16 @@ List<VideoBrief> rankUpNext({
         (sessionChannels[played.channelId] ?? 0) + 1;
   }
   final sessionIds = {for (final played in recentlyPlayed) played.id};
+  // The same song in another upload is not "up next" either. Matching ids
+  // alone let YouTube's anonymous autoplay walk Official Video -> 7-minute
+  // version -> Extended Mix of one song (tool/check_autoplay_chain.dart).
+  final currentCore = titleCore(current.title, author: current.author);
+  final sessionCores = [
+    for (final played in recentlyPlayed)
+      if (played.id != current.id) titleCore(played.title, author: played.author),
+  ];
+  final currentIsVariant = isVariantTitle(current.title);
+  final currentMinutes = current.duration?.inMinutes;
 
   final ranked = <({double score, int index, VideoBrief video})>[];
 
@@ -1489,10 +1563,36 @@ List<VideoBrief> rankUpNext({
         scored.affinity * 1.2 + scored.coVisit * 1.0 + scored.context * 0.8;
     final watchedSlots = scored.watchedPenalty < 0 ? 3.0 : 0.0;
 
+    // Repeats and versions, in slots like everything else here: demoted far
+    // enough that autoplay never plays them next, but still listed.
+    final core = titleCore(video.title, author: video.author);
+    var repeatSlots = 0.0;
+    if (sameTitle(core, currentCore)) {
+      repeatSlots = 8.0; // the song that just played, again
+    } else if (sessionCores.any((played) => sameTitle(core, played))) {
+      repeatSlots = 5.0; // a song from earlier in this sitting
+    }
+    // A remix, extended cut or compilation after the original: a nudge down.
+    // Someone already listening to remixes keeps getting them.
+    final variantSlots =
+        !currentIsVariant && isVariantTitle(video.title) ? 1.5 : 0.0;
+    // A two-hour mix after a four-minute song is a change of activity.
+    final minutes = video.duration?.inMinutes;
+    final lengthSlots = currentMinutes != null &&
+            minutes != null &&
+            currentMinutes <= 8 &&
+            minutes >= 20 &&
+            minutes > currentMinutes * 4
+        ? 1.0
+        : 0.0;
+
     ranked.add((
       score: -i.toDouble() +
           personal -
-          watchedSlots +
+          watchedSlots -
+          repeatSlots -
+          variantSlots -
+          lengthSlots +
           scored.impressionPenalty * 0.5 +
           scored.dislikePenalty -
           // Autoplay marching down one uploader's back catalogue is the

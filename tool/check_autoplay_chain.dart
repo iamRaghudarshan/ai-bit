@@ -39,9 +39,25 @@ Future<void> main(List<String> args) async {
       stdout.writeln('  hop $hop: no suggestions');
       break;
     }
-    current = ranked.first;
+    // YouTube's own autoplay choice, when the response named one: the app
+    // should play exactly that unless the viewer dismissed it.
+    final pickId = browse.autoplayPickFor(current.id);
+    final pick = related.where((v) => v.id == pickId).firstOrNull;
+    final next = ranked.first;
+    final agrees = pick == null ? 'no YouTube pick' : (pick.id == next.id ? 'SAME as YouTube' : 'DIFFERS');
+    stdout.writeln('  hop $hop [$agrees]: ${next.title}  — ${next.author}'
+        '  (${next.duration?.inMinutes ?? '?'} min, ${next.viewCount ?? '?'} views)');
+    if (args.contains('--list')) {
+      for (final v in related.take(8)) {
+        stdout.writeln('        · ${v.title}  — ${v.author}'
+            '  (${v.duration?.inMinutes ?? '?'} min, ${v.viewCount ?? '?'} views)');
+      }
+    }
+    if (pick != null && pick.id != next.id) {
+      stdout.writeln('          YouTube would play: ${pick.title}  — ${pick.author}');
+    }
+    current = next;
     played.add(current);
-    stdout.writeln('  hop $hop: ${current.title}  — ${current.author}');
   }
   browse.close();
 }

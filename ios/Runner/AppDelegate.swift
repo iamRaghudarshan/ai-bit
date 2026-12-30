@@ -15,6 +15,13 @@ import workmanager_apple
   /// does not suspend the app in the moment the sound is paused.
   private var backgroundWork: UIBackgroundTaskIdentifier = .invalid
 
+  /// Background time held from the end of one video to the start of the next
+  /// while the app is in the background (KeepAwake in Dart). When the sound
+  /// stops at a video's end iOS may suspend the app, and the next video's
+  /// suggestions and stream are then never fetched. Separate from
+  /// `backgroundWork` so neither ends the other's task.
+  private var betweenVideos: UIBackgroundTaskIdentifier = .invalid
+
   /// Bytes AVPlayer itself downloaded, per player item, for "data used
   /// today". iOS gives an app no counter of its own traffic, but every
   /// AVPlayerItem keeps an access log whose events carry
@@ -68,6 +75,7 @@ import workmanager_apple
     // the lock screen still showed seek arrows instead of the skip buttons.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AIBitRemoteCommands") {
       setupRemoteChannel(messenger: registrar.messenger())
+      setupAwakeChannel(messenger: registrar.messenger())
       observeAudioSession()
       observePlayerTraffic()
     }
@@ -221,6 +229,40 @@ import workmanager_apple
       }
     }
     return total
+  }
+
+  private func setupAwakeChannel(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "ai.bit/awake", binaryMessenger: messenger)
+    channel.setMethodCallHandler {
+      [weak self] (call: FlutterMethodCall, result: @escaping FlutterResult) in
+      switch call.method {
+      case "hold":
+        self?.holdBetweenVideos()
+        result(nil)
+      case "release":
+        self?.releaseBetweenVideos()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func holdBetweenVideos() {
+    // Already held: keep it. iOS times a task from when it began, and
+    // restarting it would not buy more than the system allows anyway.
+    guard betweenVideos == .invalid else { return }
+    betweenVideos = UIApplication.shared.beginBackgroundTask(
+      withName: "between videos"
+    ) { [weak self] in
+      self?.releaseBetweenVideos()
+    }
+  }
+
+  private func releaseBetweenVideos() {
+    guard betweenVideos != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(betweenVideos)
+    betweenVideos = .invalid
   }
 
   private func beginBackgroundWork() {

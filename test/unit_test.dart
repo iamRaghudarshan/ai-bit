@@ -3462,6 +3462,107 @@ Some blurb about the video.
     });
   });
 
+  group('up next does not repeat a song in another version', () {
+    // Measured with tool/check_autoplay_chain.dart: YouTube's anonymous
+    // autoplay walked Official Video -> 7-minute version -> Extended Mix of
+    // one song, because only the video id was checked.
+    final now = DateTime(2026, 6, 1, 12);
+    VideoBrief v(String id, String title,
+            {String author = 'Someone', int minutes = 4}) =>
+        VideoBrief(
+          id: id,
+          title: title,
+          author: author,
+          channelId: 'UC-$author',
+          duration: Duration(minutes: minutes),
+        );
+
+    test('titleCore strips version words, brackets, years and the artist', () {
+      expect(
+        titleCore('Billy Ocean - Caribbean Queen (No More Love on the Run) (Official HD Video)',
+            author: 'Billy Ocean'),
+        {'caribbean', 'queen'},
+      );
+      expect(titleCore('Caribbean Queen 1984 [Remix]', author: 'Michel Barros'),
+          {'caribbean', 'queen'});
+      expect(titleCore('Lecture 5: Graphs'), {'lecture', '5', 'graphs'});
+    });
+
+    test('sameTitle: versions match; parts, single words and others do not', () {
+      Set<String> c(String t, [String a = '']) => titleCore(t, author: a);
+      expect(
+          sameTitle(c('Philip Bailey, Phil Collins - Easy Lover'), c('Easy Lover')),
+          isTrue);
+      expect(sameTitle(c('Course Part 1'), c('Course Part 2')), isFalse);
+      expect(sameTitle(c('Holiday'), c('Holiday Road Trip Vlog')), isFalse);
+      expect(sameTitle(c('Take On Me'), c('Careless Whisper')), isFalse);
+    });
+
+    test('isVariantTitle spots remixes, extended cuts and compilations', () {
+      expect(isVariantTitle('Song (Extended Mix)'), isTrue);
+      expect(isVariantTitle('80s Greatest Hits Non Stop'), isTrue);
+      expect(isVariantTitle('Lo-fi beats 3 hours'), isTrue);
+      expect(isVariantTitle('Song (Official Video)'), isFalse);
+    });
+
+    test('another upload of the song that just played is not played next', () {
+      final current = v('now', 'Billy Ocean - Caribbean Queen (Official HD Video)',
+          author: 'Billy Ocean');
+      final out = rankUpNext(
+        current: current,
+        related: [
+          v('again', 'Caribbean Queen (No More Love On the Run)', author: 'Billy Ocean', minutes: 7),
+          v('other', 'Philip Bailey, Phil Collins - Easy Lover'),
+          v('third', 'Madonna - Papa Don\'t Preach (Official Video)'),
+        ],
+        profile: TasteProfile.empty,
+        now: now,
+      );
+      expect(out.first.id, 'other');
+      expect(out.map((x) => x.id), contains('again')); // still listed, lower
+    });
+
+    test('a song from earlier in the session is not brought back', () {
+      final out = rankUpNext(
+        current: v('now', 'Oasis - Wonderwall', author: 'Oasis'),
+        related: [
+          v('back', 'Champagne Supernova (Official HD Remastered Video)', author: 'Oasis'),
+          v('new', 'Oasis - Stand By Me', author: 'Oasis'),
+        ],
+        profile: TasteProfile.empty,
+        now: now,
+        recentlyPlayed: [v('earlier', 'Oasis - Champagne Supernova (Official Video)', author: 'Oasis')],
+      );
+      expect(out.first.id, 'new');
+    });
+
+    test('a remix or a long mix is nudged below the next original', () {
+      final out = rankUpNext(
+        current: v('now', 'a-ha - Take On Me', author: 'a-ha'),
+        related: [
+          v('remix', 'Phil Collins - Another Day in Paradise (Extended Remix)', minutes: 10),
+          v('orig', 'George Michael - Careless Whisper'),
+        ],
+        profile: TasteProfile.empty,
+        now: now,
+      );
+      expect(out.first.id, 'orig');
+    });
+
+    test('someone already listening to remixes keeps getting them first', () {
+      final out = rankUpNext(
+        current: v('now', 'Take On Me (Extended Remix)', minutes: 8),
+        related: [
+          v('remix', 'Another Day in Paradise (Extended Remix)', minutes: 9),
+          v('orig', 'George Michael - Careless Whisper'),
+        ],
+        profile: TasteProfile.empty,
+        now: now,
+      );
+      expect(out.first.id, 'remix');
+    });
+  });
+
   group('session context in up next', () {
     final now = DateTime(2026, 6, 1, 12);
 

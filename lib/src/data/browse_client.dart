@@ -766,6 +766,16 @@ class YoutubeBrowseClient {
   /// so an empty answer has to be able to say what YouTube actually sent.
   String? lastRelatedEmptyReason;
 
+  /// YouTube's own autoplay choice for each video [related] has answered,
+  /// newest last and bounded. The ranker is told which row it is, so the
+  /// viewer's history can reorder the rest of Up next without overruling the
+  /// one video YouTube's app would play next.
+  final Map<String, String> _autoplayPicks = {};
+
+  /// The video YouTube itself would autoplay after [videoId], when the last
+  /// [related] call for it named one.
+  String? autoplayPickFor(String videoId) => _autoplayPicks[videoId];
+
   Future<List<VideoBrief>> related(String videoId) async {
     final json = await _post({'videoId': videoId}, endpoint: _nextUri);
 
@@ -860,6 +870,12 @@ class YoutubeBrowseClient {
       final at = out.indexWhere((v) => v.id == pick.id);
       final row = at >= 0 ? out.removeAt(at) : pick;
       out.insert(0, row);
+      _autoplayPicks
+        ..remove(videoId)
+        ..[videoId] = pick.id;
+      if (_autoplayPicks.length > 64) {
+        _autoplayPicks.remove(_autoplayPicks.keys.first);
+      }
     }
     lastRelatedEmptyReason = out.isNotEmpty
         ? null
